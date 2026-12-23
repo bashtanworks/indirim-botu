@@ -1,0 +1,26 @@
+# Bir sitenin GitHub'dan okunup okunmadığını gösterir. Telegram'a mesaj göndermez, kayıtlı fiyatlara dokunmaz.
+name: Site denemesi
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "Denenecek site"
+        type: choice
+        options: [www.n11.com, www.mediamarkt.com.tr, www.vatanbilgisayar.com, www.koton.com]
+
+permissions:
+  contents: read
+
+jobs:
+  dene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          SITE: ${{ inputs.site }}
+          TZ: Europe/Istanbul
+        run: python3 bot.py --deneme "$SITE"

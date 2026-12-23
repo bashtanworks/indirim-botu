@@ -1,4 +1,4 @@
-# Her satıra bir kategori adresi (Trendyol, Koton, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
+# Her satıra bir kategori adresi (Trendyol, Koton, n11, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
 # İsteğe bağlı: indirim=3 (en az yüzde kaç indirim), enaz=70000 (en düşük fiyat, TL),
 #               dakika=60 (sayfa en sık kaç dakikada bir okunsun)
 # Bot her kategorinin sonraki sayfalarına da saatte bir bakar: Trendyol ve MediaMarkt ilk 3, Koton ilk 5 sayfa.
@@ -90,3 +90,22 @@ https://www.vatanbilgisayar.com/elektrikli-ev-aletleri/
 https://www.vatanbilgisayar.com/elektrikli-supurgeler/
 https://www.vatanbilgisayar.com/kahve-makinesi/
 https://www.vatanbilgisayar.com/televizyon/
+
+# n11 (sonraki sayfaları botlara 403 verdiği için alt kategorilerin ilk sayfaları)
+https://www.n11.com/telefon-ve-aksesuarlari/cep-telefonu?m=Apple indirim=3
+https://www.n11.com/telefon-ve-aksesuarlari/cep-telefonu?m=Samsung indirim=3 enaz=70000
+https://www.n11.com/bilgisayar/ipad-ve-tablet indirim=4
+https://www.n11.com/elektrikli-ev-aletleri
+https://www.n11.com/elektrikli-ev-aletleri/elektrikli-supurge-ve-yikama/sarjli-supurge
+https://www.n11.com/elektrikli-ev-aletleri/elektrikli-supurge-ve-yikama/robot-supurge
+https://www.n11.com/elektrikli-ev-aletleri/elektrikli-supurge-ve-yikama/elektrikli-supurge
+https://www.n11.com/elektrikli-ev-aletleri/elektrikli-mutfak-aletleri/kahve-makineleri
+https://www.n11.com/elektrikli-ev-aletleri/elektrikli-mutfak-aletleri/fritoz
+https://www.n11.com/elektrikli-ev-aletleri/elektrikli-mutfak-aletleri/mikser-ve-blender-set
+https://www.n11.com/elektrikli-ev-aletleri/elektrikli-mutfak-aletleri/mutfak-robotu
+https://www.n11.com/elektrikli-ev-aletleri/elektrikli-mutfak-aletleri/semaver-ve-cay-makinesi
+https://www.n11.com/beyaz-esya
+https://www.n11.com/beyaz-esya/buzdolabi
+https://www.n11.com/beyaz-esya/camasir-makinesi
+https://www.n11.com/televizyon-ve-ses-sistemleri/televizyon
+https://www.n11.com/televizyon-ve-ses-sistemleri/televizyon/led-tv

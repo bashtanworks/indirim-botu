@@ -1,6 +1,7 @@
-"""Trendyol, Koton, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
+"""Trendyol, Koton, n11, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
 
   py -3 bot.py --deneme   Fiyatları bir kez okur, Telegram'a bir şey göndermez
+                          (--deneme www.n11.com yazılırsa yalnızca o siteyi okur)
   py -3 bot.py --mesaj    Kanala tek bir test mesajı gönderir
   py -3 bot.py --tek      Tek tur çalışır ve kapanır (GitHub Actions bunu kullanır)
   py -3 bot.py --sure 5.5 Verilen saat boyunca 10 dakikada bir çalışır ve kapanır (gece.yml)
@@ -31,7 +32,9 @@ SAYFALAR = {  # site: (sayfa parametresi, okunacak sayfa, dolu bir sayfadaki ür
     "www.trendyol.com": ("pi", 3, 36),       # 108 ürün
     "www.koton.com": ("page", 5, 24),        # 120 ürün
     "www.mediamarkt.com.tr": ("page", 3, 12),
-}   # Vatan'ın robots.txt'i sonraki sayfaları yasaklar
+}   # Vatan'ın robots.txt'i sonraki sayfaları yasaklar, n11 botlara 403 veriyor
+IZINLI_SORGU = {("www.koton.com", "attributes_filterable_gender=Erkek"),
+                ("www.n11.com", "m=Apple"), ("www.n11.com", "m=Samsung")}
 ARKA_SAYFA_DAKIKA = 60   # 2. ve sonraki sayfaların en sık okunma aralığı
 EK_SAYFA_DAKIKA = 180    # kategoriler.txt'te sayfa=8 ile istenen daha arkadaki sayfalar
 SITE_SAYFA_SINIRI = 25   # bir turda aynı siteden en çok bu kadar sayfa okunur
@@ -49,6 +52,7 @@ SITELER = {
     "www.mediamarkt.com.tr": ("MediaMarkt", r"/tr/category/[a-z0-9-]+-\d+\.html", r"-(\d+)\.html"),
     "www.teknosa.com": ("Teknosa", r"/[a-z0-9-]+-c-\d+", r"-p-(\d+)"),
     "www.vatanbilgisayar.com": ("Vatan Bilgisayar", r"/([a-z0-9-]+/){1,2}", r"/([^/]+)\.html"),
+    "www.n11.com": ("n11", r"/[a-z0-9-]+(/[a-z0-9-]+){0,3}", r"-(\d+)$"),
     "www.koton.com": ("Koton", r"/[a-z0-9-]+/", r"-(\d+(?:-\d+)?)/$"),
 }
 
@@ -93,7 +97,7 @@ def ayarlari_oku():
 def gecerli_adres(url):
     p = urlsplit(url)
     return (p.scheme == "https" and p.netloc in SITELER
-            and (not p.query or (p.netloc, p.query) == ("www.koton.com", "attributes_filterable_gender=Erkek"))
+            and (not p.query or (p.netloc, p.query) in IZINLI_SORGU)
             and re.fullmatch(SITELER[p.netloc][1], p.path) is not None)
 
 
@@ -568,6 +572,9 @@ def main():
         sys.exit("kategoriler.txt içinde geçerli kategori yok.")
 
     if "--deneme" in sys.argv:
+        site = sys.argv[-1]
+        if site in SITELER:
+            kategoriler = [k for k in kategoriler if urlsplit(k[0]).netloc == site]
         db = veritabani(KLASOR / "deneme.db")
         tur(db, kategoriler, lambda *a: print(mesaj_metni(*a)))
         return

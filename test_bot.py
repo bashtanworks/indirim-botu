@@ -68,6 +68,9 @@ class FiyatTesti(unittest.TestCase):
         for u in ("http://www.trendyol.com/a-x-c1", "https://www.trendyol.com/sr?q=a",
                   "https://www.hepsiburada.com/a-c-1", "https://www.teknosa.com/arama/a-c-1"):
             self.assertFalse(bot.gecerli_adres(u), u)
+        self.assertTrue(bot.gecerli_adres("https://www.n11.com/telefon-ve-aksesuarlari/cep-telefonu?m=Apple"))
+        self.assertFalse(bot.gecerli_adres("https://www.n11.com/telefon-ve-aksesuarlari/cep-telefonu?pg=2"))
+        self.assertEqual(bot.urun_kimligi("https://www.n11.com/urun/a-128-gb-146535639"), "www.n11.com:146535639")
 
     def test_json_ld(self):
         def oge(url, **t):
