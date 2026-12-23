@@ -3,7 +3,8 @@
   py -3 bot.py --deneme   Fiyatları bir kez okur, Telegram'a bir şey göndermez
   py -3 bot.py --mesaj    Kanala tek bir test mesajı gönderir
   py -3 bot.py --tek      Tek tur çalışır ve kapanır (GitHub Actions bunu kullanır)
-  py -3 bot.py            Botu sürekli çalıştırır
+  py -3 bot.py            Botu sürekli çalıştırır. GitHub'daki bot kendiliğinden çalışıyorsa
+                          yalnızca GitHub'ın okuyamadığı sitelere bakar (çift mesaj olmasın)
 
 Ayarlar ayarlar.env dosyasından okunur; aynı adlı ortam değişkeni varsa o geçerlidir.
 """
@@ -16,7 +17,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from itertools import zip_longest
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -28,6 +29,8 @@ SITE_SAYFA_SINIRI = 15   # bir turda aynı siteden en çok bu kadar sayfa okunur
 ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
+GITHUB_DEPO = "bashtanworks/indirim-botu"
+GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com"}
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
 
@@ -74,7 +77,7 @@ def ayarlari_oku():
         "token": ayar.get("BOT_TOKEN", ""),
         "kanal": ayar.get("KANAL", ""),
         "indirim": float(ayar.get("EN_AZ_INDIRIM", "10").replace(",", ".")),
-        "aralik": max(5, float(ayar.get("KONTROL_DAKIKA", "15"))) * 60,
+        "aralik": max(10, float(ayar.get("KONTROL_DAKIKA", "10"))) * 60,
     }
 
 
@@ -399,6 +402,29 @@ def tur(db, kategoriler, gonder):
     return denenen, len(gorulen), gonderilemeyen
 
 
+def github_calisiyor():
+    """Son 90 dakikada GitHub'da kendiliğinden başlamış başarılı tur var mı? Bilinmiyorsa None."""
+    istek = urllib.request.Request(
+        f"https://api.github.com/repos/{GITHUB_DEPO}/actions/runs"
+        "?event=schedule&status=success&per_page=1", headers={"User-Agent": KIMLIK})
+    try:
+        with urllib.request.urlopen(istek, timeout=20) as yanit:
+            turlar = json.load(yanit)["workflow_runs"]
+        if not turlar:
+            return False
+        son = datetime.fromisoformat(turlar[0]["run_started_at"].replace("Z", "+00:00"))
+        return datetime.now(timezone.utc) - son < timedelta(minutes=90)
+    except Exception as hata:
+        yaz(f"GitHub durumu öğrenilemedi ({hata})")
+        return None
+
+
+def yerel_kategoriler(kategoriler, github):
+    if not github:
+        return kategoriler
+    return [k for k in kategoriler if urlsplit(k[0]).netloc in GITHUB_OKUYAMAZ]
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -434,8 +460,13 @@ def main():
         return
 
     yaz("Bot çalışıyor. Durdurmak için Ctrl+C.")
+    github = False
     while True:
-        tur(db, kategoriler, lambda *a: telegrama_gonder(ayar, mesaj_metni(*a)))
+        yeni = github_calisiyor()
+        github = github if yeni is None else yeni
+        yaz("GitHub çalışıyor, yalnızca MediaMarkt ve Vatan okunacak" if github
+            else "GitHub kendiliğinden çalışmıyor, tüm siteler okunacak")
+        tur(db, yerel_kategoriler(kategoriler, github), lambda *a: telegrama_gonder(ayar, mesaj_metni(*a)))
         time.sleep(ayar["aralik"])
 
 

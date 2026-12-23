@@ -109,6 +109,12 @@ class FiyatTesti(unittest.TestCase):
             simdi += 600
         self.assertEqual({sayac[k] for k in seyrek}, {2})  # hepsi saatte bir okunur
 
+    def test_github_calisirken_yalniz_okuyamadiklari(self):
+        k = bot.kategorileri_oku(10)
+        self.assertEqual(bot.yerel_kategoriler(k, False), k)
+        kalan = {bot.urlsplit(x[0]).netloc for x in bot.yerel_kategoriler(k, True)}
+        self.assertEqual(kalan, bot.GITHUB_OKUYAMAZ)
+
     def test_koton(self):
         kart = ('js-product-wrapper product-item " data-sku="86" data-pk="1629089" '
                 'data-url="/jean-siyah-4234974-2/" data-price= "749.99" > '
