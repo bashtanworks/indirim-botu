@@ -1,3 +1,4 @@
+import json
 import unittest
 import bot
 
@@ -86,6 +87,13 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(list(u), ["www.teknosa.com:12"])
         self.assertEqual(u["www.teknosa.com:12"]["url"], "https://www.teknosa.com/a-p-12")
         self.assertEqual(u["www.teknosa.com:12"]["ad"], "A & B")
+
+    def test_urun_adinda_kacis_isareti(self):
+        ad = json.dumps('Saat 1.85\\" ekran')  # Trendyol tırnağı iki kez kaçırıyor
+        u = bot.json_ld_ayikla(
+            '<script type="application/ld+json">{"@type":"ItemList","itemListElement":[{"item":{"name":' + ad
+            + ',"url":"/x-p-5","offers":{"price":10,"priceCurrency":"TRY"}}}]}</script>', "https://www.trendyol.com/a-x-c1")
+        self.assertEqual(u["5"]["ad"], 'Saat 1.85" ekran')
 
     def test_vatan(self):
         def kart(no, ek=""):

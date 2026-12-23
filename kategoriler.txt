@@ -14,6 +14,11 @@ https://www.trendyol.com/beyaz-esya-x-c103613 sayfa=8
 https://www.trendyol.com/dik-supurge-x-c109454 sayfa=8
 https://www.trendyol.com/kahve-makinesi-x-c1079 sayfa=8
 https://www.trendyol.com/televizyon-x-c104156 sayfa=8
+https://www.trendyol.com/bluetooth-kulaklik-x-c108626
+https://www.trendyol.com/akilli-saat-x-c1240
+https://www.trendyol.com/laptop-x-c103108 indirim=5
+https://www.trendyol.com/robot-supurge-x-c109453
+https://www.trendyol.com/erkek-spor-ayakkabi-x-g2-c109
 
 # Erkek giyim: DeFacto, H&M, Bershka, Pull&Bear (kendi siteleri botu engellediği için Trendyol sayfaları)
 https://www.trendyol.com/defacto-erkek-sweatshirt-x-b37-g2-c1179 dakika=60
