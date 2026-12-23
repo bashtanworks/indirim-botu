@@ -2,7 +2,7 @@ name: İndirim botu
 
 on:
   schedule:
-    - cron: "17 */2 * * *"   # 2 saatte bir
+    - cron: "7,37 * * * *"   # 24 saat, 30 dakikada bir
   workflow_dispatch:
     inputs:
       test_mesaji:

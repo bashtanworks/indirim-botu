@@ -41,6 +41,21 @@ class FiyatTesti(unittest.TestCase):
             self.gor(800, 1, patla)
         self.assertTrue(self.gor(800, 2))
 
+    def test_en_az_fiyat(self):
+        def gor(fiyat, saat):
+            u = {"ad": "T", "url": "u", "fiyat": fiyat}
+            return bot.fiyati_isle(self.db, "2", u, saat * S, 3, lambda *a: None, 70000)
+        self.assertFalse(gor(20000, 0))
+        self.assertIsNone(self.db.execute("SELECT 1 FROM urun WHERE sku='2'").fetchone())
+        gor(72000, 1)
+        self.assertFalse(gor(70500, 2))  # %2,1
+        self.assertTrue(gor(65000, 3))   # sınırın altına inen indirim kaçmaz
+
+    def test_kategori_dosyasi(self):
+        k = bot.kategorileri_oku(10)
+        self.assertEqual(len(k), 8)
+        self.assertEqual([x[1:] for x in k[:4]], [(3, 0), (3, 70000), (3, 70000), (10, 0)])
+
     def test_mesaj(self):
         m = bot.mesaj_metni({"ad": "A <b> & B", "url": "https://u", "fiyat": 1899.0}, 2499.9, 24.03)
         self.assertIn("1.899 TL", m); self.assertIn("2.499,90 TL", m)

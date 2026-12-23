@@ -21,10 +21,10 @@ from pathlib import Path
 
 KLASOR = Path(__file__).resolve().parent
 KIMLIK = "FiyatTakipBot/0.1"
-SAYFA_ARASI = 5          # saniye
+SAYFA_ARASI = 4          # saniye
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
-KATEGORI_DESENI = re.compile(r"^https://www\.trendyol\.com/[a-z0-9-]+-x-c\d+$")
+KATEGORI_DESENI = re.compile(r"^https://www\.trendyol\.com/[a-z0-9-]+-x-c\d+(-a\d+-v\d+)?$")
 
 
 class SiteEngeli(Exception):
@@ -55,16 +55,22 @@ def ayarlari_oku():
     }
 
 
-def kategorileri_oku():
+def kategorileri_oku(varsayilan_indirim):
+    """Satır biçimi: adres [indirim=3] [enaz=70000]  ->  (adres, indirim, enaz)"""
     liste = []
     for satir in (KLASOR / "kategoriler.txt").read_text(encoding="utf-8-sig").splitlines():
         satir = satir.strip()
         if not satir or satir.startswith("#"):
             continue
-        if KATEGORI_DESENI.match(satir):
-            liste.append(satir)
-        else:
-            yaz(f"Atlandı, geçerli bir Trendyol kategori adresi değil: {satir}")
+        url, *ekler = satir.split()
+        try:
+            ek = {k: float(v) for k, v in (e.split("=") for e in ekler)}
+            if not KATEGORI_DESENI.match(url) or set(ek) - {"indirim", "enaz"}:
+                raise ValueError
+        except ValueError:
+            yaz(f"Atlandı, satır anlaşılamadı: {satir}")
+            continue
+        liste.append((url, ek.get("indirim", varsayilan_indirim), ek.get("enaz", 0)))
     return liste
 
 
@@ -118,7 +124,7 @@ def veritabani(yol):
     return db
 
 
-def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder):
+def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder, en_az_fiyat=0):
     """Referansa göre yeterli indirim varsa gonder(urun, eski, oran) çağırır.
 
     Referans, zam ancak 24 saat sürerse yükselir. Böylece fiyatı kısa süre
@@ -128,6 +134,9 @@ def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder):
     satir = db.execute(
         "SELECT referans, yuksek, yuksek_zaman, son_gorulme FROM urun WHERE sku=?", (sku,)
     ).fetchone()
+    # Alt sınır eski fiyata da bakar: 72.000'den 65.000'e inen telefon elenmez.
+    if max(fiyat, satir[0] if satir else 0) < en_az_fiyat:
+        return False
     if satir is None:
         db.execute(
             "INSERT INTO urun VALUES (?,?,?,?,NULL,NULL,?)",
@@ -206,9 +215,9 @@ def telegrama_gonder(ayar, metin):
 
 # ---------- çalıştırma ----------
 
-def tur(db, kategoriler, en_az_indirim, gonder):
+def tur(db, kategoriler, gonder):
     gorulen, gonderilen, gonderilemeyen = set(), 0, 0
-    for sira, url in enumerate(kategoriler):
+    for sira, (url, en_az_indirim, en_az_fiyat) in enumerate(kategoriler):
         if sira:
             time.sleep(SAYFA_ARASI)
         ad = url.rsplit("/", 1)[1].split("-x-c")[0]
@@ -225,7 +234,8 @@ def tur(db, kategoriler, en_az_indirim, gonder):
                 continue
             gorulen.add(sku)
             try:
-                gonderilen += fiyati_isle(db, sku, urun, time.time(), en_az_indirim, gonder)
+                gonderilen += fiyati_isle(
+                    db, sku, urun, time.time(), en_az_indirim, gonder, en_az_fiyat)
             except Exception as hata:
                 gonderilemeyen += 1
                 yaz(f"Gönderilemedi, sonra yeniden denenecek: {hata}")
@@ -236,13 +246,14 @@ def tur(db, kategoriler, en_az_indirim, gonder):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    ayar, kategoriler = ayarlari_oku(), kategorileri_oku()
+    ayar = ayarlari_oku()
+    kategoriler = kategorileri_oku(ayar["indirim"])
     if not kategoriler:
         sys.exit("kategoriler.txt içinde geçerli kategori yok.")
 
     if "--deneme" in sys.argv:
         db = veritabani(KLASOR / "deneme.db")
-        tur(db, kategoriler, ayar["indirim"], lambda *a: print(mesaj_metni(*a)))
+        tur(db, kategoriler, lambda *a: print(mesaj_metni(*a)))
         return
 
     if ":" not in ayar["token"] or not ayar["kanal"].startswith(("@", "-100")):
@@ -259,7 +270,7 @@ def main():
     db = veritabani(KLASOR / "fiyatlar.db")
     if "--tek" in sys.argv:
         try:
-            okunan, gonderilemeyen = tur(db, kategoriler, ayar["indirim"],
+            okunan, gonderilemeyen = tur(db, kategoriler,
                                          lambda *a: telegrama_gonder(ayar, mesaj_metni(*a)))
         except SiteEngeli as hata:
             sys.exit(f"Trendyol isteği reddetti ({hata}).")
@@ -273,7 +284,7 @@ def main():
     bekleme = ayar["aralik"]
     while True:
         try:
-            tur(db, kategoriler, ayar["indirim"],
+            tur(db, kategoriler,
                 lambda *a: telegrama_gonder(ayar, mesaj_metni(*a)))
             bekleme = ayar["aralik"]
         except SiteEngeli as hata:
