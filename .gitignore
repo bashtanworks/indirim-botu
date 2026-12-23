@@ -1,3 +1,4 @@
 ayarlar.env
 *.db
 __pycache__/
+liste/
