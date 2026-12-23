@@ -1,0 +1,54 @@
+name: İndirim botu
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"   # 2 saatte bir
+  workflow_dispatch:
+    inputs:
+      test_mesaji:
+        description: "Yalnızca kanala test mesajı gönder"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indirim-botu
+
+jobs:
+  kontrol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      KANAL: "-1005672102666"
+      EN_AZ_INDIRIM: "10"
+      TZ: Europe/Istanbul
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Test mesajı
+        if: ${{ inputs.test_mesaji }}
+        run: python3 bot.py --mesaj
+
+      - name: Kayıtlı fiyatları getir
+        if: ${{ !inputs.test_mesaji }}
+        uses: actions/cache/restore@v6
+        with:
+          path: fiyatlar.db
+          key: fiyatlar-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fiyatlar-
+
+      - name: Fiyatları kontrol et
+        if: ${{ !inputs.test_mesaji }}
+        run: python3 bot.py --tek
+
+      - name: Fiyatları kaydet
+        if: ${{ always() && !inputs.test_mesaji && hashFiles('fiyatlar.db') != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: fiyatlar.db
+          key: fiyatlar-${{ github.run_id }}-${{ github.run_attempt }}
