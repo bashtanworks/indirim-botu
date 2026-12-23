@@ -271,6 +271,43 @@ def trendyol_etiketleri(sayfa):
     return sonuc
 
 
+def satis_etiketleri(sayfa, no):
+    """Trendyol ürün sayfasından son 3 günün satışı, sepet sayısı ve azalan stok."""
+    etiket = []
+    es = re.search(r'"socialProofs":\{"' + no + r'":(\[.*?\])\}', sayfa)
+    bilgi = {x["key"]: x["value"] for x in json.loads(es.group(1))} if es else {}
+    if bilgi.get("orderCountL3D"):
+        etiket.append(f"🛍 Son 3 günde {bilgi['orderCountL3D']} satıldı")
+    if bilgi.get("basketCount"):
+        sepet = bilgi["basketCount"].replace("B", " bin")
+        etiket.append(f"🧺 {sepet} kişinin sepetinde")
+    es = re.search(r'"listings":\{"' + no + r'":\{"[^"]+":(\{[^{}]*\})', sayfa)
+    stok = json.loads(es.group(1)) if es else {}
+    if stok.get("sellingOut"):
+        adet = stok.get("availableQuantity")
+        etiket.append(f"⏳ Son {adet} ürün" if adet and stok.get("showSellingOutQuantity") else "⏳ Tükeniyor")
+    return etiket
+
+
+def satis_bilgisi_ekle(urun):
+    """Mesajdan önce ürün sayfasına bir kez bakar; bilgi alınamazsa mesaj bilgisiz gider."""
+    if urlsplit(urun["url"]).netloc != "www.trendyol.com" or "satis" in urun:
+        return
+    urun["satis"] = True
+    try:
+        time.sleep(SAYFA_ARASI)
+        istek = urllib.request.Request(urun["url"], headers={"User-Agent": KIMLIK})
+        with urllib.request.urlopen(istek, timeout=30) as yanit:
+            sayfa = yanit.read().decode("utf-8", "replace")
+        ek = satis_etiketleri(sayfa, urun_kimligi(urun["url"]))
+    except Exception as hata:
+        yaz(f"Satış bilgisi alınamadı ({hata})")
+        return
+    if any(e.startswith("⏳") for e in ek):  # listedeki stok etiketiyle iki kez yazılmasın
+        urun["etiket"] = [e for e in urun.get("etiket", []) if not e.startswith("⏳")]
+    urun["etiket"] = urun.get("etiket", []) + ek
+
+
 def trendyol_ayikla(sayfa, adres):
     urunler = json_ld_ayikla(sayfa, adres)
     for no, etiket in trendyol_etiketleri(sayfa).items():
@@ -441,6 +478,8 @@ def tur(db, kategoriler, gonder):
     def sinirli_gonder(*a):
         if gonderilen >= TUR_MESAJ_SINIRI:
             raise MesajSiniri
+        satis_bilgisi_ekle(a[0])
+        son_istek[urlsplit(a[0]["url"]).netloc] = time.time()
         gonder(*a)
 
     engelli = {s for s, in db.execute("SELECT site FROM ara WHERE bitis > ?", (time.time(),))}

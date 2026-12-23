@@ -171,6 +171,28 @@ class FiyatTesti(unittest.TestCase):
                              "etiket": e["7"]}, 100, 20)
         self.assertIn("⚡ Flaş ürün\n⭐ 4,5 (28.816 değerlendirme)\n", m)
 
+    def test_satis_etiketleri(self):
+        s = ('"socialProofV2":{"data":{"socialProofs":{"7":[{"key":"orderCountL3D","value":"500+"},'
+             '{"key":"basketCount","value":"7,2B"},{"key":"favoriteCount","value":"420,6B"}]},'
+             '"listings":{"7":{"8a":{"availableQuantity":%s,"sellingOut":%s,"showSellingOutQuantity":true}}}}}')
+        temel = ["🛍 Son 3 günde 500+ satıldı", "🧺 7,2 bin kişinin sepetinde"]
+        self.assertEqual(bot.satis_etiketleri(s % ("null", "false"), "7"), temel)
+        self.assertEqual(bot.satis_etiketleri(s % (3, "true"), "7"), temel + ["⏳ Son 3 ürün"])
+        self.assertEqual(bot.satis_etiketleri(s % ("null", "true"), "7"), temel + ["⏳ Tükeniyor"])
+        self.assertEqual(bot.satis_etiketleri("bozuk", "7"), [])
+
+    def test_satis_bilgisi_alinamazsa_mesaj_gider(self):
+        def hata(*a, **k):
+            raise OSError("ağ yok")
+        eski, bekle = bot.urllib.request.urlopen, bot.SAYFA_ARASI
+        bot.urllib.request.urlopen, bot.SAYFA_ARASI = hata, 0
+        try:
+            u = {"ad": "A", "url": "https://www.trendyol.com/x-p-7", "fiyat": 80}
+            bot.satis_bilgisi_ekle(u)
+            self.assertIn("80 TL", bot.mesaj_metni(u, 100, 20))
+        finally:
+            bot.urllib.request.urlopen, bot.SAYFA_ARASI = eski, bekle
+
     def test_github_calisirken_yalniz_okuyamadiklari(self):
         k = bot.kategorileri_oku(10)
         self.assertEqual(bot.yerel_kategoriler(k, False), k)
