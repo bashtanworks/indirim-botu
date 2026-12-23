@@ -21,7 +21,7 @@ from pathlib import Path
 
 KLASOR = Path(__file__).resolve().parent
 KIMLIK = "FiyatTakipBot/0.1"
-SAYFA_ARASI = 4          # saniye
+SAYFA_ARASI = 5          # saniye
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
 KATEGORI_DESENI = re.compile(r"^https://www\.trendyol\.com/[a-z0-9-]+-x-c\d+(-a\d+-v\d+)?$")

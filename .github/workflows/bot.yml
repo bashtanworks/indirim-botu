@@ -2,7 +2,7 @@ name: İndirim botu
 
 on:
   schedule:
-    - cron: "7,37 * * * *"   # 24 saat, 30 dakikada bir
+    - cron: "3-59/10 * * * *"   # 24 saat, 10 dakikada bir (depo yeniden gizli yapılırsa "7,37 * * * *" olmalı, yoksa kota biter)
   workflow_dispatch:
     inputs:
       test_mesaji:
