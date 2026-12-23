@@ -57,7 +57,7 @@ class FiyatTesti(unittest.TestCase):
         k = bot.kategorileri_oku(10)
         self.assertEqual(len(k), len(satirlar))
         self.assertLessEqual({bot.urlsplit(x[0]).netloc for x in k}, set(bot.SITELER))
-        for url, indirim, enaz in k:
+        for url, indirim, *_ in k:
             if "tablet" in url or "ipad" in url:
                 self.assertEqual(indirim, 4, url)
         self.assertEqual(len(bot.siraya_koy(k)), len(k))
@@ -95,6 +95,48 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual([x["fiyat"] for x in u.values()], [137999, 133859, 130000.5])
         self.assertIn("Sepette", bot.mesaj_metni(list(u.values())[1], 137999, 3.0))
 
+    def test_sayfa_sirasi(self):
+        sik = [(f"https://www.trendyol.com/s{i}", 10, 0, 0) for i in range(9)]
+        seyrek = [(f"https://www.trendyol.com/g{i}", 10, 0, 60) for i in range(32)]
+        simdi, sayac = 1e6, {}
+        for _ in range(12):  # 10 dakikada bir, iki saat
+            secilen = bot.sirasi_gelenler(self.db, seyrek + sik, simdi)
+            self.assertLessEqual(len(secilen), 15)
+            self.assertLessEqual(set(sik), set(secilen))
+            for k in secilen:
+                sayac[k] = sayac.get(k, 0) + 1
+                self.db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (k[0], simdi))
+            simdi += 600
+        self.assertEqual({sayac[k] for k in seyrek}, {2})  # hepsi saatte bir okunur
+
+    def test_koton(self):
+        kart = ('js-product-wrapper product-item " data-sku="86" data-pk="1629089" '
+                'data-url="/jean-siyah-4234974-2/" data-price= "749.99" > '
+                '<div class="js-ga4-product-item" style="x"> { "item_name": "Jean &amp; Pantolon", '
+                '"price": 749.99 , "item_variant": "S\u0130YAH|32|34" } </div>')
+        u = bot.koton_ayikla(kart + 'js-product-wrapper product-item bozuk',
+                             "https://www.koton.com/erkek-giyim/")
+        self.assertEqual(u, {"www.koton.com:1629089": {
+            "ad": "Jean & Pantolon (S\u0130YAH)", "fiyat": 749.99,
+            "url": "https://www.koton.com/jean-siyah-4234974-2/"}})
+
+    def test_mesaj_siniri(self):
+        fiyat = [100]
+        eski, bekle = bot.kategoriyi_cek, bot.SAYFA_ARASI
+        bot.SAYFA_ARASI = 0
+        bot.kategoriyi_cek = lambda url: {
+            str(i): {"ad": "x", "url": url, "fiyat": fiyat[0]} for i in range(30)}
+        try:
+            k, g = [("https://www.koton.com/erkek-mont/", 10, 0, 0)], lambda *a: self.giden.append(a)
+            bot.tur(self.db, k, g)
+            fiyat[0] = 50
+            self.assertEqual(bot.tur(self.db, k, g), (1, 30, 0))
+            self.assertEqual(len(self.giden), 20)
+            bot.tur(self.db, k, g); bot.tur(self.db, k, g)
+            self.assertEqual(len(self.giden), 30)  # kalanlar gelir, tekrar olmaz
+        finally:
+            bot.kategoriyi_cek, bot.SAYFA_ARASI = eski, bekle
+
     def test_engelleyen_site_digerlerini_durdurmaz(self):
         istekler = []
         def cek(url):
@@ -104,10 +146,15 @@ class FiyatTesti(unittest.TestCase):
             return {url: {"ad": "x", "url": url, "fiyat": 5}}
         eski, bot.kategoriyi_cek, bekle, bot.SAYFA_ARASI = bot.kategoriyi_cek, cek, bot.SAYFA_ARASI, 0
         try:
-            k = [(f"https://{s}/{i}", 10, 0) for s in ("www.teknosa.com", "www.trendyol.com") for i in (1, 2)]
+            k = [(f"https://{s}/{i}", 10, 0, 0) for s in ("www.teknosa.com", "www.trendyol.com") for i in (1, 2)]
             self.assertEqual(bot.tur(self.db, k, None), (3, 2, 0))
             self.assertEqual(bot.tur(self.db, k, None), (2, 2, 0))  # ara verilen siteye gidilmez
             self.assertEqual(sum("teknosa" in u for u in istekler), 1)
+            for beklenen in (3600, 7200, 14400, 21600, 21600):  # her rette ara uzar, en çok 6 saat
+                self.db.execute("UPDATE ara SET bitis=0")
+                bot.tur(self.db, k, None)
+                bitis, = self.db.execute("SELECT bitis FROM ara").fetchone()
+                self.assertAlmostEqual(bitis - bot.time.time(), beklenen, delta=5)
         finally:
             bot.kategoriyi_cek, bot.SAYFA_ARASI = eski, bekle
 

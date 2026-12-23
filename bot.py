@@ -1,4 +1,4 @@
-"""Trendyol, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
+"""Trendyol, Koton, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
 
   py -3 bot.py --deneme   Fiyatları bir kez okur, Telegram'a bir şey göndermez
   py -3 bot.py --mesaj    Kanala tek bir test mesajı gönderir
@@ -23,21 +23,29 @@ from urllib.parse import urljoin, urlsplit
 
 KLASOR = Path(__file__).resolve().parent
 KIMLIK = "FiyatTakipBot/0.1"
-SAYFA_ARASI = 5          # aynı siteye iki istek arasındaki saniye
-ENGEL_BEKLEME = 6 * 3600 # isteği reddeden siteye bu süre boyunca gidilmez
+SAYFA_ARASI = 8          # aynı siteye iki istek arasındaki saniye
+SITE_SAYFA_SINIRI = 15   # bir turda aynı siteden en çok bu kadar sayfa okunur
+ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
+ENGEL_EN_UZUN = 6 * 3600
+TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
 
 # alan adı: (görünen ad, izin verilen adres yolu, ürün adresindeki numara)
 SITELER = {
-    "www.trendyol.com": ("Trendyol", r"/[a-z0-9-]+-x-c\d+(-a\d+-v\d+)?", r"-p-(\d+)"),
+    "www.trendyol.com": ("Trendyol", r"/[a-z0-9-]+-x-(b\d+-)?(g\d+-)?c\d+(-a\d+-v\d+)?", r"-p-(\d+)"),
     "www.mediamarkt.com.tr": ("MediaMarkt", r"/tr/category/[a-z0-9-]+-\d+\.html", r"-(\d+)\.html"),
     "www.teknosa.com": ("Teknosa", r"/[a-z0-9-]+-c-\d+", r"-p-(\d+)"),
     "www.vatanbilgisayar.com": ("Vatan Bilgisayar", r"/([a-z0-9-]+/){1,2}", r"/([^/]+)\.html"),
+    "www.koton.com": ("Koton", r"/[a-z0-9-]+/", r"-(\d+(?:-\d+)?)/$"),
 }
 
 
 class SiteEngeli(Exception):
+    pass
+
+
+class MesajSiniri(Exception):
     pass
 
 
@@ -77,7 +85,10 @@ def gecerli_adres(url):
 
 
 def kategorileri_oku(varsayilan_indirim):
-    """Satır biçimi: adres [indirim=3] [enaz=70000]  ->  (adres, indirim, enaz)"""
+    """Satır biçimi: adres [indirim=3] [enaz=70000] [dakika=60]
+
+    (adres, indirim, enaz, dakika) listesi döndürür; dakika, sayfanın en sık okunma aralığıdır.
+    """
     liste = []
     for satir in (KLASOR / "kategoriler.txt").read_text(encoding="utf-8-sig").splitlines():
         satir = satir.strip()
@@ -86,12 +97,13 @@ def kategorileri_oku(varsayilan_indirim):
         url, *ekler = satir.split()
         try:
             ek = {k: float(v) for k, v in (e.split("=") for e in ekler)}
-            if not gecerli_adres(url) or set(ek) - {"indirim", "enaz"}:
+            if not gecerli_adres(url) or set(ek) - {"indirim", "enaz", "dakika"}:
                 raise ValueError
         except ValueError:
             yaz(f"Atlandı, satır anlaşılamadı: {satir}")
             continue
-        liste.append((url, ek.get("indirim", varsayilan_indirim), ek.get("enaz", 0)))
+        liste.append((url, ek.get("indirim", varsayilan_indirim), ek.get("enaz", 0),
+                      ek.get("dakika", 0)))
     return liste
 
 
@@ -162,6 +174,29 @@ def vatan_ayikla(sayfa, adres):
     return urunler
 
 
+def koton_ayikla(sayfa, adres):
+    urunler = {}
+    for kart in sayfa.split("js-product-wrapper product-item")[1:]:
+        try:
+            no = re.search(r'data-pk="(\d+)"', kart).group(1)
+            yol = re.search(r'data-url="([^"]+)"', kart).group(1)
+            fiyat = float(re.search(r'data-price=\s*"([\d.]+)"', kart).group(1))
+            bilgi = json.loads(re.search(
+                r'class="js-ga4-product-item"[^>]*>(.*?)</div>', kart, re.S).group(1))
+            renk = bilgi.get("item_variant", "").split("|")[0].strip()
+            ad = html.unescape(bilgi["item_name"]).strip()
+        except (AttributeError, KeyError, ValueError):
+            continue
+        if fiyat > 0:
+            urunler[f"www.koton.com:{no}"] = {
+                "ad": f"{ad} ({renk})" if renk else ad, "url": urljoin(adres, yol), "fiyat": fiyat,
+            }
+    return urunler
+
+
+AYIKLAYICILAR = {"www.vatanbilgisayar.com": vatan_ayikla, "www.koton.com": koton_ayikla}
+
+
 def kategoriyi_cek(url):
     istek = urllib.request.Request(url, headers={"User-Agent": KIMLIK})
     try:
@@ -171,8 +206,7 @@ def kategoriyi_cek(url):
         if hata.code in (401, 403, 429):
             raise SiteEngeli(f"HTTP {hata.code}") from None
         raise
-    ayikla = vatan_ayikla if "vatanbilgisayar" in urlsplit(url).netloc else json_ld_ayikla
-    return ayikla(sayfa, url)
+    return AYIKLAYICILAR.get(urlsplit(url).netloc, json_ld_ayikla)(sayfa, url)
 
 
 # ---------- fiyat takibi ----------
@@ -183,7 +217,8 @@ def veritabani(yol):
         "CREATE TABLE IF NOT EXISTS urun (sku TEXT PRIMARY KEY, ad TEXT, url TEXT,"
         " referans REAL, yuksek REAL, yuksek_zaman REAL, son_gorulme REAL)"
     )
-    db.execute("CREATE TABLE IF NOT EXISTS engel (site TEXT PRIMARY KEY, bitis REAL)")
+    db.execute("CREATE TABLE IF NOT EXISTS okuma (url TEXT PRIMARY KEY, zaman REAL)")
+    db.execute("CREATE TABLE IF NOT EXISTS ara (site TEXT PRIMARY KEY, bitis REAL, ret INTEGER)")
     return db
 
 
@@ -287,13 +322,36 @@ def siraya_koy(kategoriler):
     return [k for sira in zip_longest(*gruplar.values()) for k in sira if k]
 
 
+def sirasi_gelenler(db, kategoriler, simdi):
+    """Süresi dolan sayfaları seçer: önce her tur okunanlar, sonra en uzun süredir okunmayanlar."""
+    okuma = dict(db.execute("SELECT url, zaman FROM okuma"))
+    # 2 dakikalık pay, zamanlamadaki küçük kaymalar yüzünden bir tur beklenmesini önler.
+    adaylar = [k for k in kategoriler if simdi - okuma.get(k[0], 0) >= k[3] * 60 - 120]
+    adaylar.sort(key=lambda k: (k[3], okuma.get(k[0], 0) if k[3] else 0))
+    secilen, sayi = [], {}
+    for k in adaylar:
+        site = urlsplit(k[0]).netloc
+        sayi[site] = sayi.get(site, 0) + 1
+        if sayi[site] <= SITE_SAYFA_SINIRI:
+            secilen.append(k)
+    return secilen
+
+
 def tur(db, kategoriler, gonder):
     """(denenen sayfa, okunan ürün, gönderilemeyen mesaj) döndürür."""
     gorulen, denenen, gonderilen, gonderilemeyen, son_istek = set(), 0, 0, 0, {}
-    engelli = {s for s, in db.execute("SELECT site FROM engel WHERE bitis > ?", (time.time(),))}
+    ertelenen = 0
+
+    def sinirli_gonder(*a):
+        if gonderilen >= TUR_MESAJ_SINIRI:
+            raise MesajSiniri
+        gonder(*a)
+
+    engelli = {s for s, in db.execute("SELECT site FROM ara WHERE bitis > ?", (time.time(),))}
     for site in engelli:
         yaz(f"{SITELER[site][0]}: önceki ret nedeniyle ara veriliyor")
-    for url, en_az_indirim, en_az_fiyat in siraya_koy(kategoriler):
+    for url, en_az_indirim, en_az_fiyat, _ in siraya_koy(
+            sirasi_gelenler(db, kategoriler, time.time())):
         site = urlsplit(url).netloc
         if site in engelli:
             continue
@@ -304,15 +362,22 @@ def tur(db, kategoriler, gonder):
             urunler = kategoriyi_cek(url)
         except SiteEngeli as hata:
             engelli.add(site)
-            db.execute("INSERT OR REPLACE INTO engel VALUES (?,?)", (site, time.time() + ENGEL_BEKLEME))
+            onceki = db.execute("SELECT ret FROM ara WHERE site=?", (site,)).fetchone()
+            ret = onceki[0] if onceki else 0
+            sure = min(ENGEL_BEKLEME * 2 ** ret, ENGEL_EN_UZUN)
+            db.execute("INSERT OR REPLACE INTO ara VALUES (?,?,?)", (site, time.time() + sure, ret + 1))
             db.commit()
-            uyar(f"{ad}: site isteği reddetti ({hata}), 6 saat ara veriliyor")
+            uyar(f"{ad}: site isteği reddetti ({hata}), {sure / 60:.0f} dakika ara veriliyor")
             continue
         except Exception as hata:
             uyar(f"{ad}: okunamadı ({hata})")
             continue
         finally:
             son_istek[site] = time.time()
+        db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (url, time.time()))
+        if urunler:
+            db.execute("DELETE FROM ara WHERE site=?", (site,))
+        db.commit()
         if urunler:
             yaz(f"{ad}: {len(urunler)} ürün")
         else:
@@ -323,11 +388,14 @@ def tur(db, kategoriler, gonder):
             gorulen.add(sku)
             try:
                 gonderilen += fiyati_isle(
-                    db, sku, urun, time.time(), en_az_indirim, gonder, en_az_fiyat)
+                    db, sku, urun, time.time(), en_az_indirim, sinirli_gonder, en_az_fiyat)
+            except MesajSiniri:
+                ertelenen += 1
             except Exception as hata:
                 gonderilemeyen += 1
                 yaz(f"Gönderilemedi, sonra yeniden denenecek: {hata}")
-    yaz(f"Tur bitti: {len(gorulen)} ürün, {gonderilen} indirim")
+    yaz(f"Tur bitti: {len(gorulen)} ürün, {gonderilen} indirim"
+        + (f", {ertelenen} indirim sonraki tura kaldı" if ertelenen else ""))
     return denenen, len(gorulen), gonderilemeyen
 
 

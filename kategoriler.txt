@@ -1,5 +1,6 @@
-# Her satıra bir kategori adresi (Trendyol, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
-# İsteğe bağlı: indirim=3 (en az yüzde kaç indirim), enaz=70000 (en düşük fiyat, TL)
+# Her satıra bir kategori adresi (Trendyol, Koton, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
+# İsteğe bağlı: indirim=3 (en az yüzde kaç indirim), enaz=70000 (en düşük fiyat, TL),
+#               dakika=60 (sayfa en sık kaç dakikada bir okunsun)
 # Depo gizli yapılırsa bir tur 1 dakikayı aşmamalı, yoksa ücretsiz kota yetmez; listeyi kısalt.
 
 https://www.trendyol.com/iphone-ios-cep-telefonlari-x-c164462 indirim=3
@@ -11,6 +12,52 @@ https://www.trendyol.com/beyaz-esya-x-c103613
 https://www.trendyol.com/dik-supurge-x-c109454
 https://www.trendyol.com/kahve-makinesi-x-c1079
 https://www.trendyol.com/televizyon-x-c104156
+
+# Erkek giyim: DeFacto, H&M, Bershka, Pull&Bear (kendi siteleri botu engellediği için Trendyol sayfaları)
+https://www.trendyol.com/defacto-erkek-sweatshirt-x-b37-g2-c1179 dakika=60
+https://www.trendyol.com/defacto-erkek-mont-x-b37-g2-c118 dakika=60
+https://www.trendyol.com/defacto-erkek-pantolon-x-b37-g2-c70 dakika=60
+https://www.trendyol.com/defacto-erkek-kazak-x-b37-g2-c1092 dakika=60
+https://www.trendyol.com/defacto-erkek-sapka-x-b37-g2-c1181 dakika=60
+https://www.trendyol.com/defacto-erkek-bere-x-b37-g2-c1015 dakika=60
+https://www.trendyol.com/defacto-erkek-corap-x-b37-g2-c1038 dakika=60
+https://www.trendyol.com/defacto-erkek-t-shirt-x-b37-g2-c73 dakika=60
+https://www.trendyol.com/h-m-erkek-sweatshirt-x-b166933-g2-c1179 dakika=60
+https://www.trendyol.com/h-m-erkek-mont-x-b166933-g2-c118 dakika=60
+https://www.trendyol.com/h-m-erkek-pantolon-x-b166933-g2-c70 dakika=60
+https://www.trendyol.com/h-m-erkek-kazak-x-b166933-g2-c1092 dakika=60
+https://www.trendyol.com/h-m-erkek-sapka-x-b166933-g2-c1181 dakika=60
+https://www.trendyol.com/h-m-erkek-bere-x-b166933-g2-c1015 dakika=60
+https://www.trendyol.com/h-m-erkek-corap-x-b166933-g2-c1038 dakika=60
+https://www.trendyol.com/h-m-erkek-t-shirt-x-b166933-g2-c73 dakika=60
+https://www.trendyol.com/bershka-erkek-sweatshirt-x-b486-g2-c1179 dakika=60
+https://www.trendyol.com/bershka-erkek-mont-x-b486-g2-c118 dakika=60
+https://www.trendyol.com/bershka-erkek-pantolon-x-b486-g2-c70 dakika=60
+https://www.trendyol.com/bershka-erkek-kazak-x-b486-g2-c1092 dakika=60
+https://www.trendyol.com/bershka-erkek-sapka-x-b486-g2-c1181 dakika=60
+https://www.trendyol.com/bershka-erkek-bere-x-b486-g2-c1015 dakika=60
+https://www.trendyol.com/bershka-erkek-corap-x-b486-g2-c1038 dakika=60
+https://www.trendyol.com/bershka-erkek-t-shirt-x-b486-g2-c73 dakika=60
+https://www.trendyol.com/pull-bear-erkek-sweatshirt-x-b592-g2-c1179 dakika=60
+https://www.trendyol.com/pull-bear-erkek-mont-x-b592-g2-c118 dakika=60
+https://www.trendyol.com/pull-bear-erkek-pantolon-x-b592-g2-c70 dakika=60
+https://www.trendyol.com/pull-bear-erkek-kazak-x-b592-g2-c1092 dakika=60
+https://www.trendyol.com/pull-bear-erkek-sapka-x-b592-g2-c1181 dakika=60
+https://www.trendyol.com/pull-bear-erkek-bere-x-b592-g2-c1015 dakika=60
+https://www.trendyol.com/pull-bear-erkek-corap-x-b592-g2-c1038 dakika=60
+https://www.trendyol.com/pull-bear-erkek-t-shirt-x-b592-g2-c73 dakika=60
+
+# Erkek giyim: Koton
+https://www.koton.com/erkek-sweatshirt/
+https://www.koton.com/erkek-mont/
+https://www.koton.com/erkek-kaban/
+https://www.koton.com/erkek-pantolon/
+https://www.koton.com/erkek-kot-pantolon/
+https://www.koton.com/erkek-kazak-suveter/
+https://www.koton.com/erkek-tisort/
+https://www.koton.com/erkek-sapka/
+https://www.koton.com/erkek-atki-bere-eldiven/
+https://www.koton.com/erkek-corap/
 
 https://www.mediamarkt.com.tr/tr/category/iphone-644527.html indirim=3
 https://www.mediamarkt.com.tr/tr/category/galaxy-s-90407.html indirim=3 enaz=70000
