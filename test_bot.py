@@ -163,10 +163,10 @@ class FiyatTesti(unittest.TestCase):
              '"topRankingBadge":{"priority":true,"title":"3","type":"MOST_FAVOURITE"}},"url":"\\u002Fx\\u002Fy-p-7?b=1",'
              '"stripBadge":{"type":"FLASH_SALE","title":"Flaş ürün"},'
              '"rating":{"average":4.504,"averageText":"4.5","totalCount":28816,"hasPhotos":true}'
-             '"cardType":"PRODUCT","url":"\\u002Fz-p-8","rating":{"average":0,"totalCount":0}')
+             '"cardType":"PRODUCT","url":"\\u002Fz-p-8","stripBadge":{"type":"TOP_VIEWED","title":"4","color":"x"},"rating":{"average":0,"totalCount":0}')
         e = bot.trendyol_etiketleri(s)
         self.assertEqual(e, {"7": ["❤️ En çok favorilenen 3. ürün", "⚡ Flaş ürün",
-                                   "⭐ 4,5 (28.816 değerlendirme)"], "8": []})
+                                   "⭐ 4,5 (28.816 değerlendirme)"], "8": ["👀 En çok gezilen 4. ürün"]})
         m = bot.mesaj_metni({"ad": "A", "url": "https://www.trendyol.com/x-p-7", "fiyat": 80,
                              "etiket": e["7"]}, 100, 20)
         self.assertIn("⚡ Flaş ürün\n⭐ 4,5 (28.816 değerlendirme)\n", m)

@@ -255,6 +255,9 @@ def trendyol_etiketleri(sayfa):
         sira = re.search(r'"topRankingBadge":\{[^{}]*?"title":"(\d+)","type":"([A-Z_]+)"', kart)
         if sira and sira.group(2) in ROZETLER:
             etiket.append(ROZETLER[sira.group(2)].format(sira.group(1)))
+        gezilen = re.search(r'"type":"TOP_VIEWED","title":"(\d+)"', kart)
+        if gezilen:
+            etiket.append(ROZETLER["TOP_VIEWED"].format(gezilen.group(1)))
         if '"type":"FLASH_SALE"' in kart:
             etiket.append("⚡ Flaş ürün")
         stok = re.search(r'"title":"(Son \d+ Ürün|Tükeniyor)"', kart)
