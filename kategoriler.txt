@@ -1,11 +1,39 @@
-# Her satıra bir Trendyol kategori adresi. Kapatmak için satırın başına # koy.
+# Her satıra bir kategori adresi (Trendyol, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
 # İsteğe bağlı: indirim=3 (en az yüzde kaç indirim), enaz=70000 (en düşük fiyat, TL)
-# Depo gizliyken bir tur 1 dakikayı aşmamalı (en fazla 8 sayfa), yoksa ücretsiz kota yetmez.
+# Depo gizli yapılırsa bir tur 1 dakikayı aşmamalı, yoksa ücretsiz kota yetmez; listeyi kısalt.
+
 https://www.trendyol.com/iphone-ios-cep-telefonlari-x-c164462 indirim=3
 https://www.trendyol.com/samsung-galaxy-s26-ultra-cep-telefonu-x-c103498-a292-v10650306 indirim=3 enaz=70000
 https://www.trendyol.com/samsung-galaxy-s25-ultra-cep-telefonu-x-c103498-a292-v10621058 indirim=3 enaz=70000
+https://www.trendyol.com/tablet-x-c103665 indirim=4
 https://www.trendyol.com/elektrikli-ev-aletleri-x-c1104
 https://www.trendyol.com/beyaz-esya-x-c103613
 https://www.trendyol.com/dik-supurge-x-c109454
 https://www.trendyol.com/kahve-makinesi-x-c1079
 https://www.trendyol.com/televizyon-x-c104156
+
+https://www.mediamarkt.com.tr/tr/category/iphone-644527.html indirim=3
+https://www.mediamarkt.com.tr/tr/category/galaxy-s-90407.html indirim=3 enaz=70000
+https://www.mediamarkt.com.tr/tr/category/tabletler-639520.html indirim=4
+https://www.mediamarkt.com.tr/tr/category/ev-aletleri-yasam-465737.html
+https://www.mediamarkt.com.tr/tr/category/beyaz-esya-465707.html
+https://www.mediamarkt.com.tr/tr/category/dikey-supurge-465743.html
+https://www.mediamarkt.com.tr/tr/category/kahve-makinesi-806537.html
+https://www.mediamarkt.com.tr/tr/category/televizyon-465019.html
+
+# Teknosa kapalı: site otomatik isteklere robot doğrulaması (Cloudflare) çıkarıyor.
+# https://www.teknosa.com/ios-telefon-c-100001001 indirim=3
+# https://www.teknosa.com/samsung-galaxy-s26-5g-c-5935 indirim=3 enaz=70000
+# https://www.teknosa.com/tablet-c-116012 indirim=4
+# https://www.teknosa.com/elektrikli-ev-aletleri-c-117
+# https://www.teknosa.com/beyaz-esya-ankastre-c-103
+# https://www.teknosa.com/dikey-supurge-c-117005001
+# https://www.teknosa.com/televizyon-c-101001
+
+https://www.vatanbilgisayar.com/apple/cep-telefonu-modelleri/ indirim=3
+https://www.vatanbilgisayar.com/samsung/cep-telefonu-modelleri/ indirim=3 enaz=70000
+https://www.vatanbilgisayar.com/tabletler/ indirim=4
+https://www.vatanbilgisayar.com/elektrikli-ev-aletleri/
+https://www.vatanbilgisayar.com/elektrikli-supurgeler/
+https://www.vatanbilgisayar.com/kahve-makinesi/
+https://www.vatanbilgisayar.com/televizyon/
