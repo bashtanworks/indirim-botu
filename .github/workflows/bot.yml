@@ -2,7 +2,7 @@ name: İndirim botu
 
 on:
   schedule:
-    - cron: "3-59/10 * * * *"   # 24 saat, 10 dakikada bir (depo yeniden gizli yapılırsa "7,37 * * * *" olmalı, yoksa kota biter)
+    - cron: "4-59/10 * * * *"   # 24 saat, 10 dakikada bir (depo yeniden gizli yapılırsa "7,37 * * * *" olmalı, yoksa kota biter)
   workflow_dispatch:
     inputs:
       test_mesaji:
@@ -12,12 +12,31 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: indirim-botu
+  actions: read
 
 jobs:
+  # Gece turu çalışıyor veya bekliyorsa sıraya girilmez: GitHub aynı sırada tek bekleyen tutar,
+  # yeni gelen tur bekleyen gece turunu iptal ederdi.
+  sira:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      gece: ${{ steps.bak.outputs.gece }}
+    steps:
+      - id: bak
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gece=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/gece.yml/runs?per_page=10" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          echo "Süren veya bekleyen gece turu: $gece"
+          echo "gece=$gece" >> "$GITHUB_OUTPUT"
+
   kontrol:
+    needs: sira
+    if: ${{ inputs.test_mesaji || needs.sira.outputs.gece == '0' }}
+    concurrency:
+      group: ${{ inputs.test_mesaji && format('test-{0}', github.run_id) || 'indirim-botu' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

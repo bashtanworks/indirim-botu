@@ -1,5 +1,5 @@
 # GitHub zamanlayıcısı (bot.yml) tur başlatmadığında elle başlatılır; saati botun kendisi tutar.
-# bot.yml ile aynı sırada çalışır, bu yüzden ikisi aynı anda mesaj göndermez.
+# Bu tur sürerken veya beklerken bot.yml kendi turunu atlar; aynı indirim iki kez paylaşılmaz.
 name: Gece turu
 
 on:
