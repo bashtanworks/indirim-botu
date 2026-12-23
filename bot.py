@@ -42,7 +42,7 @@ ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki 
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
 GITHUB_DEPO = "bashtanworks/indirim-botu"
-GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com"}
+GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com", "www.n11.com"}
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
 
@@ -615,7 +615,7 @@ def main():
     while True:
         yeni = github_calisiyor()
         github = github if yeni is None else yeni
-        yaz("GitHub çalışıyor, yalnızca MediaMarkt ve Vatan okunacak" if github
+        yaz("GitHub çalışıyor, yalnızca MediaMarkt, Vatan ve n11 okunacak" if github
             else "GitHub kendiliğinden çalışmıyor, tüm siteler okunacak")
         tur(db, yerel_kategoriler(kategoriler, github), lambda *a: telegrama_gonder(ayar, mesaj_metni(*a)))
         time.sleep(ayar["aralik"])
