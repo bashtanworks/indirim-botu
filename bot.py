@@ -3,6 +3,7 @@
   py -3 bot.py --deneme   Fiyatları bir kez okur, Telegram'a bir şey göndermez
   py -3 bot.py --mesaj    Kanala tek bir test mesajı gönderir
   py -3 bot.py --tek      Tek tur çalışır ve kapanır (GitHub Actions bunu kullanır)
+  py -3 bot.py --sure 5.5 Verilen saat boyunca 10 dakikada bir çalışır ve kapanır (gece.yml)
   py -3 bot.py            Botu sürekli çalıştırır. GitHub'daki bot kendiliğinden çalışıyorsa
                           yalnızca GitHub'ın okuyamadığı sitelere bakar (çift mesaj olmasın)
 
@@ -450,6 +451,16 @@ def main():
         return
 
     db = veritabani(KLASOR / "fiyatlar.db")
+    if "--sure" in sys.argv:
+        bitis = time.time() + float(sys.argv[sys.argv.index("--sure") + 1]) * 3600
+        while True:
+            basla = time.time()
+            tur(db, kategoriler, lambda *a: telegrama_gonder(ayar, mesaj_metni(*a)))
+            sonraki = max(time.time(), basla + ayar["aralik"])
+            if sonraki >= bitis:
+                return
+            time.sleep(sonraki - time.time())
+
     if "--tek" in sys.argv:
         denenen, okunan, gonderilemeyen = tur(
             db, kategoriler, lambda *a: telegrama_gonder(ayar, mesaj_metni(*a)))

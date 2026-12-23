@@ -1,0 +1,44 @@
+# GitHub zamanlayıcısı (bot.yml) tur başlatmadığında elle başlatılır; saati botun kendisi tutar.
+# bot.yml ile aynı sırada çalışır, bu yüzden ikisi aynı anda mesaj göndermez.
+name: Gece turu
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indirim-botu
+
+jobs:
+  gece:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      KANAL: "-1005672102666"
+      EN_AZ_INDIRIM: "10"
+      KONTROL_DAKIKA: "10"
+      TZ: Europe/Istanbul
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Kayıtlı fiyatları getir
+        uses: actions/cache/restore@v6
+        with:
+          path: fiyatlar.db
+          key: fiyatlar-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fiyatlar-
+
+      - name: 5,5 saat boyunca 10 dakikada bir kontrol et
+        run: python3 bot.py --sure 5.5
+
+      - name: Fiyatları kaydet
+        if: ${{ always() && hashFiles('fiyatlar.db') != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: fiyatlar.db
+          key: fiyatlar-${{ github.run_id }}-${{ github.run_attempt }}
