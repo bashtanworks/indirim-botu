@@ -1,17 +1,19 @@
 # Her satıra bir kategori adresi (Trendyol, Koton, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
 # İsteğe bağlı: indirim=3 (en az yüzde kaç indirim), enaz=70000 (en düşük fiyat, TL),
 #               dakika=60 (sayfa en sık kaç dakikada bir okunsun)
+# Bot her kategorinin sonraki sayfalarına da saatte bir bakar: Trendyol ve MediaMarkt ilk 3, Koton ilk 5 sayfa.
+# sayfa=8 yazılırsa daha arkadaki sayfalara da 3 saatte bir bakar (çok değerlendirilen ürünler kaçmasın).
 # Depo gizli yapılırsa bir tur 1 dakikayı aşmamalı, yoksa ücretsiz kota yetmez; listeyi kısalt.
 
-https://www.trendyol.com/iphone-ios-cep-telefonlari-x-c164462 indirim=3
+https://www.trendyol.com/iphone-ios-cep-telefonlari-x-c164462 indirim=3 sayfa=8
 https://www.trendyol.com/samsung-galaxy-s26-ultra-cep-telefonu-x-c103498-a292-v10650306 indirim=3 enaz=70000
 https://www.trendyol.com/samsung-galaxy-s25-ultra-cep-telefonu-x-c103498-a292-v10621058 indirim=3 enaz=70000
-https://www.trendyol.com/tablet-x-c103665 indirim=4
-https://www.trendyol.com/elektrikli-ev-aletleri-x-c1104
-https://www.trendyol.com/beyaz-esya-x-c103613
-https://www.trendyol.com/dik-supurge-x-c109454
-https://www.trendyol.com/kahve-makinesi-x-c1079
-https://www.trendyol.com/televizyon-x-c104156
+https://www.trendyol.com/tablet-x-c103665 indirim=4 sayfa=8
+https://www.trendyol.com/elektrikli-ev-aletleri-x-c1104 sayfa=8
+https://www.trendyol.com/beyaz-esya-x-c103613 sayfa=8
+https://www.trendyol.com/dik-supurge-x-c109454 sayfa=8
+https://www.trendyol.com/kahve-makinesi-x-c1079 sayfa=8
+https://www.trendyol.com/televizyon-x-c104156 sayfa=8
 
 # Erkek giyim: DeFacto, H&M, Bershka, Pull&Bear (kendi siteleri botu engellediği için Trendyol sayfaları)
 https://www.trendyol.com/defacto-erkek-sweatshirt-x-b37-g2-c1179 dakika=60
@@ -48,6 +50,7 @@ https://www.trendyol.com/pull-bear-erkek-corap-x-b592-g2-c1038 dakika=60
 https://www.trendyol.com/pull-bear-erkek-t-shirt-x-b592-g2-c73 dakika=60
 
 # Erkek giyim: Koton
+https://www.koton.com/sezonun-cok-satanlari/?attributes_filterable_gender=Erkek
 https://www.koton.com/erkek-sweatshirt/
 https://www.koton.com/erkek-mont/
 https://www.koton.com/erkek-kaban/

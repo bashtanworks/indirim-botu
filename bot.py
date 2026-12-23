@@ -26,7 +26,15 @@ from urllib.parse import urljoin, urlsplit
 KLASOR = Path(__file__).resolve().parent
 KIMLIK = "FiyatTakipBot/0.1"
 SAYFA_ARASI = 8          # aynı siteye iki istek arasındaki saniye
-SITE_SAYFA_SINIRI = 15   # bir turda aynı siteden en çok bu kadar sayfa okunur
+SITE_ARASI = {"www.vatanbilgisayar.com": 10}  # robots.txt'te daha uzun ara isteyen siteler
+SAYFALAR = {  # site: (sayfa parametresi, okunacak sayfa, dolu bir sayfadaki ürün)
+    "www.trendyol.com": ("pi", 3, 36),       # 108 ürün
+    "www.koton.com": ("page", 5, 24),        # 120 ürün
+    "www.mediamarkt.com.tr": ("page", 3, 12),
+}   # Vatan'ın robots.txt'i sonraki sayfaları yasaklar
+ARKA_SAYFA_DAKIKA = 60   # 2. ve sonraki sayfaların en sık okunma aralığı
+EK_SAYFA_DAKIKA = 180    # kategoriler.txt'te sayfa=8 ile istenen daha arkadaki sayfalar
+SITE_SAYFA_SINIRI = 25   # bir turda aynı siteden en çok bu kadar sayfa okunur
 ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
@@ -84,16 +92,18 @@ def ayarlari_oku():
 
 def gecerli_adres(url):
     p = urlsplit(url)
-    return (p.scheme == "https" and p.netloc in SITELER and not p.query
+    return (p.scheme == "https" and p.netloc in SITELER
+            and (not p.query or (p.netloc, p.query) == ("www.koton.com", "attributes_filterable_gender=Erkek"))
             and re.fullmatch(SITELER[p.netloc][1], p.path) is not None)
 
 
 def kategorileri_oku(varsayilan_indirim):
-    """Satır biçimi: adres [indirim=3] [enaz=70000] [dakika=60]
+    """Satır biçimi: adres [indirim=3] [enaz=70000] [dakika=60] [sayfa=8]
 
     (adres, indirim, enaz, dakika) listesi döndürür; dakika, sayfanın en sık okunma aralığıdır.
+    Kategorilerin sonraki sayfaları listenin sonuna eklenir.
     """
-    liste = []
+    liste, arka = [], []
     for satir in (KLASOR / "kategoriler.txt").read_text(encoding="utf-8-sig").splitlines():
         satir = satir.strip()
         if not satir or satir.startswith("#"):
@@ -101,14 +111,40 @@ def kategorileri_oku(varsayilan_indirim):
         url, *ekler = satir.split()
         try:
             ek = {k: float(v) for k, v in (e.split("=") for e in ekler)}
-            if not gecerli_adres(url) or set(ek) - {"indirim", "enaz", "dakika"}:
+            if not gecerli_adres(url) or set(ek) - {"indirim", "enaz", "dakika", "sayfa"}:
                 raise ValueError
         except ValueError:
             yaz(f"Atlandı, satır anlaşılamadı: {satir}")
             continue
         liste.append((url, ek.get("indirim", varsayilan_indirim), ek.get("enaz", 0),
                       ek.get("dakika", 0)))
-    return liste
+        arka += arka_sayfalar(liste[-1], int(ek.get("sayfa", 0)))
+    return liste + arka
+
+
+def sayfa_no(url):
+    es = re.search(r"[?&](?:pi|page)=(\d+)$", url)
+    return int(es.group(1)) if es else 1
+
+
+def sayfa_adresi(url, no):
+    """Kategorinin no. sayfası; url hangi sayfa olursa olsun."""
+    kok = re.sub(r"[?&](?:pi|page)=\d+$", "", url)
+    if no == 1:
+        return kok
+    return f"{kok}{'&' if '?' in kok else '?'}{SAYFALAR[urlsplit(url).netloc][0]}={no}"
+
+
+def arka_sayfalar(kategori, sayfa=0):
+    """Kategorinin 2. ve sonraki sayfaları; sayfa verilirse sitenin olağan sınırını aşar."""
+    url, indirim, enaz, dakika = kategori
+    # Trendyol robots.txt'i özellik süzgeçli (-a..-v..) kategorilerin sonraki sayfalarını yasaklar.
+    if urlsplit(url).netloc not in SAYFALAR or re.search(r"-a\d+-v\d+$", url):
+        return []
+    olagan = SAYFALAR[urlsplit(url).netloc][1]
+    return [(sayfa_adresi(url, no), indirim, enaz,
+             max(dakika, ARKA_SAYFA_DAKIKA if no <= olagan else EK_SAYFA_DAKIKA))
+            for no in range(2, (sayfa or olagan) + 1)]
 
 
 # ---------- fiyat okuma ----------
@@ -198,7 +234,49 @@ def koton_ayikla(sayfa, adres):
     return urunler
 
 
-AYIKLAYICILAR = {"www.vatanbilgisayar.com": vatan_ayikla, "www.koton.com": koton_ayikla}
+KART_BOYU = 12000
+ROZETLER = {
+    "BEST_SELLER": "🏆 En çok satan {}. ürün",
+    "MOST_RATED": "💬 En çok değerlendirilen {}. ürün",
+    "MOST_FAVOURITE": "❤️ En çok favorilenen {}. ürün",
+    "TOP_VIEWED": "👀 En çok gezilen {}. ürün",
+}
+
+
+def trendyol_etiketleri(sayfa):
+    """{ürün no: [etiket]}: çok satan, favori, flaş ürün, az stok ve değerlendirme bilgisi."""
+    sonuc = {}
+    for kart in sayfa.split('"cardType":"PRODUCT"')[1:]:
+        kart = kart[:KART_BOYU]  # son karttan sonra sayfanın geri kalanı gelir
+        no = re.search(r'"url":"[^"]*?-p-(\d+)', kart)
+        if not no:
+            continue
+        etiket = []
+        sira = re.search(r'"topRankingBadge":\{[^{}]*?"title":"(\d+)","type":"([A-Z_]+)"', kart)
+        if sira and sira.group(2) in ROZETLER:
+            etiket.append(ROZETLER[sira.group(2)].format(sira.group(1)))
+        if '"type":"FLASH_SALE"' in kart:
+            etiket.append("⚡ Flaş ürün")
+        stok = re.search(r'"title":"(Son \d+ Ürün|Tükeniyor)"', kart)
+        if stok:
+            etiket.append(f"⏳ {stok.group(1)}")
+        puan = re.search(r'"rating":\{"average":([\d.]+)[^{}]*?"totalCount":(\d+)', kart)
+        if puan and int(puan.group(2)):
+            etiket.append(f"⭐ {float(puan.group(1)):.1f}".replace(".", ",")
+                          + f" ({int(puan.group(2)):,} değerlendirme)".replace(",", "."))
+        sonuc[no.group(1)] = etiket
+    return sonuc
+
+
+def trendyol_ayikla(sayfa, adres):
+    urunler = json_ld_ayikla(sayfa, adres)
+    for no, etiket in trendyol_etiketleri(sayfa).items():
+        if no in urunler:
+            urunler[no]["etiket"] = etiket
+    return urunler
+
+
+AYIKLAYICILAR = {"www.trendyol.com": trendyol_ayikla, "www.vatanbilgisayar.com": vatan_ayikla, "www.koton.com": koton_ayikla}
 
 
 def kategoriyi_cek(url):
@@ -209,6 +287,8 @@ def kategoriyi_cek(url):
     except urllib.error.HTTPError as hata:
         if hata.code in (401, 403, 429):
             raise SiteEngeli(f"HTTP {hata.code}") from None
+        if hata.code == 404 and sayfa_no(url) > 1:
+            return {}  # kategori bu kadar uzun değil
         raise
     return AYIKLAYICILAR.get(urlsplit(url).netloc, json_ld_ayikla)(sayfa, url)
 
@@ -222,6 +302,7 @@ def veritabani(yol):
         " referans REAL, yuksek REAL, yuksek_zaman REAL, son_gorulme REAL)"
     )
     db.execute("CREATE TABLE IF NOT EXISTS okuma (url TEXT PRIMARY KEY, zaman REAL)")
+    db.execute("CREATE TABLE IF NOT EXISTS sayfa (url TEXT PRIMARY KEY, adet INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS ara (site TEXT PRIMARY KEY, bitis REAL, ret INTEGER)")
     return db
 
@@ -283,7 +364,8 @@ def mesaj_metni(urun, eski, oran):
     return (
         f"📉 <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n{html.escape(urun['ad'])}\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
-        + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "") +
+        + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
+        + "".join(f"{html.escape(e)}\n" for e in urun.get("etiket", [])) +
         f"\n🛒 <a href=\"{html.escape(urun['url'])}\">Ürüne git</a>\n"
         f"<i>Fiyat {datetime.now():%H:%M} itibarıyladır, değişebilir.</i>"
     )
@@ -327,11 +409,18 @@ def siraya_koy(kategoriler):
 
 
 def sirasi_gelenler(db, kategoriler, simdi):
-    """Süresi dolan sayfaları seçer: önce her tur okunanlar, sonra en uzun süredir okunmayanlar."""
+    """Süresi dolan sayfaları seçer: önce her tur okunanlar, sonra süresini en çok aşanlar."""
     okuma = dict(db.execute("SELECT url, zaman FROM okuma"))
     # 2 dakikalık pay, zamanlamadaki küçük kaymalar yüzünden bir tur beklenmesini önler.
-    adaylar = [k for k in kategoriler if simdi - okuma.get(k[0], 0) >= k[3] * 60 - 120]
-    adaylar.sort(key=lambda k: (k[3], okuma.get(k[0], 0) if k[3] else 0))
+    adet = dict(db.execute("SELECT url, adet FROM sayfa"))
+
+    def var(url):  # önceki sayfa dolu değilse bu sayfa yoktur
+        no = sayfa_no(url)
+        return no == 1 or adet.get(sayfa_adresi(url, no - 1), 0) >= SAYFALAR[urlsplit(url).netloc][2] * 0.8
+
+    adaylar = [k for k in kategoriler
+               if simdi - okuma.get(k[0], 0) >= k[3] * 60 - 120 and var(k[0])]
+    adaylar.sort(key=lambda k: (k[3] > 0, -(simdi - okuma.get(k[0], 0)) / k[3] if k[3] else 0))
     secilen, sayi = [], {}
     for k in adaylar:
         site = urlsplit(k[0]).netloc
@@ -359,8 +448,9 @@ def tur(db, kategoriler, gonder):
         site = urlsplit(url).netloc
         if site in engelli:
             continue
-        time.sleep(max(0, son_istek.get(site, 0) + SAYFA_ARASI - time.time()))
-        ad = f"{SITELER[site][0]} {urlsplit(url).path.strip('/')}"
+        time.sleep(max(0, son_istek.get(site, 0) + SITE_ARASI.get(site, SAYFA_ARASI) - time.time()))
+        no = sayfa_no(url)
+        ad = f"{SITELER[site][0]} {urlsplit(url).path.strip('/')}" + (f" sayfa {no}" if no > 1 else "")
         denenen += 1
         try:
             urunler = kategoriyi_cek(url)
@@ -379,10 +469,11 @@ def tur(db, kategoriler, gonder):
         finally:
             son_istek[site] = time.time()
         db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (url, time.time()))
+        db.execute("INSERT OR REPLACE INTO sayfa VALUES (?,?)", (url, len(urunler)))
         if urunler:
             db.execute("DELETE FROM ara WHERE site=?", (site,))
         db.commit()
-        if urunler:
+        if urunler or no > 1:
             yaz(f"{ad}: {len(urunler)} ürün")
         else:
             uyar(f"{ad}: ürün bulunamadı, sayfa yapısı değişmiş olabilir")

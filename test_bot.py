@@ -6,6 +6,7 @@ S = 3600
 class FiyatTesti(unittest.TestCase):
     def setUp(self):
         self.db, self.giden = bot.veritabani(":memory:"), []
+        self.addCleanup(self.db.close)
 
     def gor(self, fiyat, saat, gonder=None):
         u = {"ad": "A <b> & B", "url": "https://www.trendyol.com/x-p-1", "fiyat": fiyat}
@@ -55,7 +56,8 @@ class FiyatTesti(unittest.TestCase):
         dosya = (bot.KLASOR / "kategoriler.txt").read_text(encoding="utf-8").splitlines()
         satirlar = [s for s in dosya if s.startswith("https")]
         k = bot.kategorileri_oku(10)
-        self.assertEqual(len(k), len(satirlar))
+        self.assertEqual(sum(bot.sayfa_no(x[0]) == 1 for x in k), len(satirlar))
+        self.assertEqual(len({x[0] for x in k}), len(k))
         self.assertLessEqual({bot.urlsplit(x[0]).netloc for x in k}, set(bot.SITELER))
         for url, indirim, *_ in k:
             if "tablet" in url or "ipad" in url:
@@ -101,13 +103,73 @@ class FiyatTesti(unittest.TestCase):
         simdi, sayac = 1e6, {}
         for _ in range(12):  # 10 dakikada bir, iki saat
             secilen = bot.sirasi_gelenler(self.db, seyrek + sik, simdi)
-            self.assertLessEqual(len(secilen), 15)
+            self.assertLessEqual(len(secilen), bot.SITE_SAYFA_SINIRI)
             self.assertLessEqual(set(sik), set(secilen))
             for k in secilen:
                 sayac[k] = sayac.get(k, 0) + 1
                 self.db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (k[0], simdi))
             simdi += 600
         self.assertEqual({sayac[k] for k in seyrek}, {2})  # hepsi saatte bir okunur
+
+    def test_arka_sayfalar(self):
+        ty, ozel, koton, vatan = ("https://www.trendyol.com/a-x-c1", "https://www.trendyol.com/a-x-c1-a292-v3",
+                                  "https://www.koton.com/b/?attributes_filterable_gender=Erkek",
+                                  "https://www.vatanbilgisayar.com/c/")
+        self.assertTrue(bot.gecerli_adres(koton))
+        k = [s for u in (ty, ozel, koton, vatan) for s in bot.arka_sayfalar((u, 10, 0, 0))]
+        self.assertEqual([x[0] for x in k], [ty + "?pi=2", ty + "?pi=3"] + [
+            f"{koton}&page={n}" for n in (2, 3, 4, 5)])
+        self.assertEqual({x[3] for x in k}, {60})
+        self.assertEqual([x[3] for x in bot.arka_sayfalar((ty, 10, 0, 0), 5)], [60, 60, 180, 180])
+        self.assertEqual(bot.sayfa_adresi(ty + "?pi=3", 2), ty + "?pi=2")
+        self.assertEqual(bot.sayfa_adresi(koton + "&page=2", 1), koton)
+
+    def test_arka_sayfa_ancak_onceki_doluysa(self):
+        u = "https://www.trendyol.com/a-x-c1"
+        k = [(u, 10, 0, 0)] + bot.arka_sayfalar((u, 10, 0, 0))
+        def okunacak(**adet):
+            self.db.execute("DELETE FROM sayfa")
+            for no, n in adet.items():
+                self.db.execute("INSERT INTO sayfa VALUES (?,?)", (bot.sayfa_adresi(u, int(no[1:])), n))
+            return [bot.sayfa_no(x[0]) for x in bot.sirasi_gelenler(self.db, k, 1e6)]
+        self.assertEqual(okunacak(), [1])
+        self.assertEqual(okunacak(s1=9), [1])
+        self.assertEqual(okunacak(s1=34), [1, 2])
+        self.assertEqual(okunacak(s1=36, s2=36), [1, 2, 3])
+
+    def test_saatlik_yuk(self):
+        """Gerçek listede, bütün sayfalar dolu olsa bile her sayfa makul sürede okunur."""
+        k = bot.kategorileri_oku(10)
+        for x in k:
+            self.db.execute("INSERT INTO sayfa VALUES (?,99)", (x[0],))
+        simdi, okundu = 1e6, {}
+        for _ in range(36):  # altı saat
+            sayi = {}
+            for x in bot.sirasi_gelenler(self.db, k, simdi):
+                okundu.setdefault(x[0], []).append(simdi)
+                self.db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (x[0], simdi))
+                site = bot.urlsplit(x[0]).netloc
+                sayi[site] = sayi.get(site, 0) + 1
+            self.assertLessEqual(max(sayi.values()) * bot.SAYFA_ARASI, 300)
+            simdi += 600
+        self.assertEqual(set(okundu), {x[0] for x in k})
+        self.assertTrue(all(len(okundu[x[0]]) == 36 for x in k if x[3] == 0))
+        for x in k:  # hiçbir sayfa istenen aralığın iki katından uzun beklemez
+            z = okundu[x[0]] + [simdi]
+            self.assertLessEqual(max(b - a for a, b in zip(z, z[1:])), max(x[3], 10) * 120, x[0])
+
+    def test_trendyol_etiketleri(self):
+        s = ('"cardType":"PRODUCT","badges":{"unknownBadge":{"title":"Hızlı Satıcı","type":"FAST_SELLER"},'
+             '"topRankingBadge":{"priority":true,"title":"3","type":"MOST_FAVOURITE"}},"url":"\\u002Fx\\u002Fy-p-7?b=1",'
+             '"stripBadge":{"type":"FLASH_SALE","title":"Flaş ürün"},'
+             '"rating":{"average":4.504,"averageText":"4.5","totalCount":28816,"hasPhotos":true}'
+             '"cardType":"PRODUCT","url":"\\u002Fz-p-8","rating":{"average":0,"totalCount":0}')
+        e = bot.trendyol_etiketleri(s)
+        self.assertEqual(e, {"7": ["❤️ En çok favorilenen 3. ürün", "⚡ Flaş ürün",
+                                   "⭐ 4,5 (28.816 değerlendirme)"], "8": []})
+        m = bot.mesaj_metni({"ad": "A", "url": "https://www.trendyol.com/x-p-7", "fiyat": 80,
+                             "etiket": e["7"]}, 100, 20)
+        self.assertIn("⚡ Flaş ürün\n⭐ 4,5 (28.816 değerlendirme)\n", m)
 
     def test_github_calisirken_yalniz_okuyamadiklari(self):
         k = bot.kategorileri_oku(10)
