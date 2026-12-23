@@ -10,6 +10,7 @@ permissions:
 
 concurrency:
   group: indirim-botu
+  queue: max   # birden çok tur sıraya alınabilir; yeni gelen bekleyeni iptal etmez
 
 jobs:
   gece:
