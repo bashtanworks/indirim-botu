@@ -238,6 +238,18 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(bot.satici_etiketleri(s({"name": "Trendyol", "sellerScore": None}, "null")), ["🏪 Satıcı: Trendyol"])
         self.assertEqual(bot.satici_etiketleri("bozuk"), [])
 
+    def test_diger_saticinin_fiyati(self):
+        def d(ad, fiyat, stok=True, **ek): return {"name": ad, "price": {"discountedPrice": {"value": fiyat}}, "variants": [{"inStock": stok, "sellable": True}], **ek}
+        def s(*digerleri): return bot.satici_etiketleri('"merchantListing":' + json.dumps({"merchant": {"name": "Rammar"}, "otherMerchants": digerleri, "winnerVariant": {"freeCargo": True}}))
+        self.assertEqual(s(d("Pahalı", 2500), d("Happy Center", 2299.9), d("C", 2400)),              # tek fiyat: en ucuz olan
+                         ["🏪 Satıcı: Rammar", "🏷 Diğer satıcıda 2.299,90 TL (Happy Center)", "🚚 Kargo bedava"])
+        self.assertIn("🏷 Diğer satıcıda 2.500 TL (Pahalı)", s(d("Biten", 1900, stok=False), d("Pahalı", 2500)))   # stokta olmayan sayılmaz
+        self.assertIn("🏷 Diğer satıcıda 2.500 TL (Pahalı)", s(d("Kapalı", 1900, variants=[{"inStock": True, "sellable": False}]), d("Pahalı", 2500)))
+        for bos in ((), (d("Biten", 1900, stok=False),), ({"name": "Fiyatsız"},), (d("Yok", None),)):
+            self.assertEqual(s(*bos), ["🏪 Satıcı: Rammar", "🚚 Kargo bedava"])
+        m = bot.mesaj_metni({"url": "https://www.trendyol.com/x-p-1", "ad": "A", "fiyat": 80, "etiket": s(d("A & B", 90))}, 100, 20)
+        self.assertIn("🏪 Satıcı: Rammar\n🏷 Diğer satıcıda 90 TL (A &amp; B)\n🚚", m)
+
     def test_satis_bilgisi_alinamazsa_mesaj_gider(self):
         def hata(*a, **k):
             raise OSError("ağ yok")

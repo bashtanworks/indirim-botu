@@ -640,6 +640,14 @@ def satici_etiketleri(sayfa):
     if satici.get("name"):
         puan = (satici.get("sellerScore") or {}).get("value")
         etiket.append(f"🏪 Satıcı: {satici['name']}" + (f" ({puan} puan)".replace(".", ",") if puan else ""))
+    digerleri = []  # aynı ürünü satan öbür satıcılar; stokta olanların en ucuzu yazılır
+    for m in ilan.get("otherMerchants") or []:
+        fiyat = ((m.get("price") or {}).get("discountedPrice") or {}).get("value")
+        if m.get("name") and fiyat and any(v.get("inStock") and v.get("sellable", True) for v in m.get("variants") or []):
+            digerleri.append((fiyat, m["name"]))
+    if digerleri:
+        fiyat, ad = min(digerleri)
+        etiket.append(f"🏷 Diğer satıcıda {tl(fiyat)} ({ad})")
     if (ilan.get("winnerVariant") or {}).get("freeCargo") is True:
         etiket.append("🚚 Kargo bedava")
     return etiket
