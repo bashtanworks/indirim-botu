@@ -37,9 +37,10 @@ SAYFALAR = {  # site: (sayfa parametresi, okunacak sayfa, dolu bir sayfadaki ür
 }   # Vatan'ın robots.txt'i sonraki sayfaları yasaklar, n11 botlara 403 veriyor
 IZINLI_SORGU = {("www.koton.com", "attributes_filterable_gender=Erkek"),
                 ("www.n11.com", "m=Apple"), ("www.n11.com", "m=Samsung")}
-ARKA_SAYFA_DAKIKA = 60   # 2. ve sonraki sayfaların en sık okunma aralığı
-EK_SAYFA_DAKIKA = 180    # kategoriler.txt'te sayfa=8 ile istenen daha arkadaki sayfalar
-SITE_SAYFA_SINIRI = 44   # bir turda aynı siteden en çok bu kadar sayfa okunur
+ARKA_SAYFA_DAKIKA = 60   # 2. ve sonraki sayfaların en sık okunma aralığı (dakika= varsa onun en az iki katı)
+EK_SAYFA_DAKIKA = 180    # sayfa=8 ile istenen daha arkadaki sayfalar (dakika= varsa onun en az dört katı)
+YENI_SAYFA_GECIKMESI = 1.5  # hiç okunmamış sayfa, süresini bu kadar aşmış sayılarak sıraya girer
+SITE_SAYFA_SINIRI = 48   # bir turda aynı siteden en çok bu kadar sayfa okunur
 ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
@@ -153,7 +154,7 @@ def arka_sayfalar(kategori, sayfa=0):
         return []
     olagan = SAYFALAR[urlsplit(url).netloc][1]
     return [(sayfa_adresi(url, no), indirim, enaz,
-             max(dakika, ARKA_SAYFA_DAKIKA if no <= olagan else EK_SAYFA_DAKIKA))
+             max(dakika * 2, ARKA_SAYFA_DAKIKA) if no <= olagan else max(dakika * 4, EK_SAYFA_DAKIKA))
             for no in range(2, (sayfa or olagan) + 1)]
 
 
@@ -515,7 +516,10 @@ def sirasi_gelenler(db, kategoriler, simdi):
 
     adaylar = [k for k in kategoriler
                if simdi - okuma.get(k[0], 0) >= k[3] * 60 - 120 and var(k[0])]
-    adaylar.sort(key=lambda k: (k[3] > 0, -(simdi - okuma.get(k[0], 0)) / k[3] if k[3] else 0))
+    def gecikme(k):  # yeni eklenen sayfalar, sık okunan eskilerin önünü saatlerce kesmesin
+        return (simdi - okuma[k[0]]) / (k[3] * 60) if k[0] in okuma else YENI_SAYFA_GECIKMESI
+
+    adaylar.sort(key=lambda k: (k[3] > 0, -gecikme(k) if k[3] else 0))
     secilen, sayi = [], {}
     for k in adaylar:
         site = urlsplit(k[0]).netloc

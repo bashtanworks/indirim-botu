@@ -1,8 +1,9 @@
-# Her satıra bir kategori adresi (Trendyol, Koton, n11, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
+# Her satıra bir kategori adresi (Trendyol, Koton, Mavi, LTB, n11, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
 # İsteğe bağlı: indirim=3 (en az yüzde kaç indirim), enaz=70000 (en düşük fiyat, TL),
 #               dakika=60 (sayfa en sık kaç dakikada bir okunsun)
 # Bot her kategorinin sonraki sayfalarına da saatte bir bakar: Trendyol ve MediaMarkt ilk 3, Koton ilk 5 sayfa.
 # sayfa=8 yazılırsa daha arkadaki sayfalara da 3 saatte bir bakar (çok değerlendirilen ürünler kaçmasın).
+# dakika= yazılan kategorilerin arka sayfaları daha seyrek okunur: ilk 3 sayfa iki katı, sonrası dört katı sürede.
 # Depo gizli yapılırsa bir tur 1 dakikayı aşmamalı, yoksa ücretsiz kota yetmez; listeyi kısalt.
 
 https://www.trendyol.com/iphone-ios-cep-telefonlari-x-c164462 indirim=3 sayfa=8
@@ -19,6 +20,38 @@ https://www.trendyol.com/akilli-saat-x-c1240 sayfa=8
 https://www.trendyol.com/laptop-x-c103108 indirim=5 sayfa=8
 https://www.trendyol.com/robot-supurge-x-c109453 sayfa=8
 https://www.trendyol.com/erkek-spor-ayakkabi-x-g2-c109 sayfa=8
+
+# Mutfak aletleri (ilk 13'ünün ilk sayfası yarım saatte, diğerleri saatte bir)
+https://www.trendyol.com/su-isitici-kettle-x-c101508 dakika=30
+https://www.trendyol.com/cay-makinesi-x-c108890 dakika=30
+https://www.trendyol.com/blender-seti-x-c103677 dakika=30
+https://www.trendyol.com/tost-makinesi-x-c1197 dakika=30
+https://www.trendyol.com/mikser-mikser-seti-x-c101510 dakika=30
+https://www.trendyol.com/fritoz-x-c1055 dakika=30
+https://www.trendyol.com/dograyici-rondo-x-c101466 dakika=30
+https://www.trendyol.com/kiyma-makinesi-x-c108960 dakika=30
+https://www.trendyol.com/meyve-sebze-sikacagi-x-c1121 dakika=30
+https://www.trendyol.com/mini-midi-firin-x-c103682 dakika=30
+https://www.trendyol.com/mikrodalga-firin-x-c103681 dakika=30
+https://www.trendyol.com/turk-kahve-makinesi-x-c109053 dakika=30
+https://www.trendyol.com/filtre-kahve-makinesi-x-c109019 dakika=30
+https://www.trendyol.com/kisisel-blender-x-c145787 dakika=60
+https://www.trendyol.com/elektrikli-izgara-x-c103680 dakika=60
+https://www.trendyol.com/ekmek-kizartma-makinesi-x-c101509 dakika=60
+https://www.trendyol.com/waffle-makinesi-x-c145788 dakika=60
+https://www.trendyol.com/cok-amacli-pisirici-x-c145470 dakika=60
+https://www.trendyol.com/ekmek-yapma-makinesi-x-c103679 dakika=60
+https://www.trendyol.com/yogurt-yapma-makinesi-x-c109356 dakika=60
+https://www.trendyol.com/misir-patlatma-makinesi-x-c108918 dakika=60
+https://www.trendyol.com/yumurta-pisirme-makinesi-x-c145469 dakika=60
+https://www.trendyol.com/dondurma-makinesi-x-c173763 dakika=60
+https://www.trendyol.com/vakum-makinesi-x-c148009 dakika=60
+https://www.trendyol.com/mutfak-tartisi-x-c145471 dakika=60
+https://www.trendyol.com/diger-elektrikli-pisiriciler-x-c104211 dakika=60
+https://www.trendyol.com/caydanlik-x-c1035 dakika=60
+https://www.trendyol.com/tencere-x-c1191 dakika=60
+https://www.trendyol.com/tava-x-c1188 dakika=60
+https://www.trendyol.com/duduklu-tencere-x-c101506 dakika=60
 
 # Erkek giyim: DeFacto, H&M, Bershka, Pull&Bear (kendi siteleri botu engellediği için Trendyol sayfaları)
 https://www.trendyol.com/defacto-erkek-sweatshirt-x-b37-g2-c1179 dakika=60 sayfa=8

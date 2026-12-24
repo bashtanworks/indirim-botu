@@ -132,6 +132,8 @@ class FiyatTesti(unittest.TestCase):
             f"{koton}&page={n}" for n in (2, 3, 4, 5)])
         self.assertEqual({x[3] for x in k}, {60})
         self.assertEqual([x[3] for x in bot.arka_sayfalar((ty, 10, 0, 0), 5)], [60, 60, 180, 180])
+        # Seyrek okunan kategorinin arka sayfaları daha da seyrek: sık okunanlara yer kalsın.
+        self.assertEqual([x[3] for x in bot.arka_sayfalar((ty, 10, 0, 60), 5)], [120, 120, 240, 240])
         self.assertEqual(bot.sayfa_adresi(ty + "?pi=3", 2), ty + "?pi=2")
         self.assertEqual(bot.sayfa_adresi(koton + "&page=2", 1), koton)
 
