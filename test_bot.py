@@ -219,18 +219,17 @@ class FiyatTesti(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *a): pass
             def read(self): return b"<title>Men</title>"
-        istekler, eski = [], bot.urllib.request.urlopen
+        eski = bot.urllib.request.urlopen
         self.addCleanup(setattr, bot.urllib.request, "urlopen", eski)
         for url, son, engel in (
                 ("https://www.mavi.com/erkek/jean/c/2", "https://us.mavi.com/", True),
                 ("https://www.ltbjeans.com/tr-TR/erkek", "https://www.ltbjeans.com/en-NL/erkek", True),
                 ("https://www.ltbjeans.com/tr-TR/erkek", "https://www.ltbjeans.com/tr-TR/erkek", False)):
-            bot.urllib.request.urlopen = lambda istek, timeout: istekler.append(istek) or Yanit(son)
+            bot.urllib.request.urlopen = lambda istek, timeout: Yanit(son)
             if engel:
                 self.assertRaises(bot.SiteEngeli, bot.kategoriyi_cek, url)
             else:
                 self.assertEqual(bot.kategoriyi_cek(url), {})
-        self.assertEqual([i.get_header("Cookie") is not None for i in istekler], [False, True, True])
 
     def test_ltb(self):
         def urun(no, fiyat, para="TRY-TR"):

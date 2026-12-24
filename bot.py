@@ -44,9 +44,8 @@ ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki 
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
 GITHUB_DEPO = "bashtanworks/indirim-botu"
-GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com", "www.n11.com", "www.mavi.com"}
-# Sitenin kendi dil/para birimi menüsünün kaydettiği tercih; yoksa yurt dışındaki GitHub'a Euro'lu sayfa gelir.
-TERCIH = {"www.ltbjeans.com": "language-culture=tr-TR; Currency-Code=TRY-TR"}
+GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com", "www.n11.com",
+                   "www.mavi.com", "www.ltbjeans.com"}  # son ikisi yurt dışından geleni yabancı sitesine yollar
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
 
@@ -370,8 +369,6 @@ AYIKLAYICILAR = {"www.trendyol.com": trendyol_ayikla, "www.vatanbilgisayar.com":
 def kategoriyi_cek(url):
     ilk = urlsplit(url)
     istek = urllib.request.Request(url, headers={"User-Agent": KIMLIK})
-    if ilk.netloc in TERCIH:
-        istek.add_header("Cookie", TERCIH[ilk.netloc])
     try:
         with urllib.request.urlopen(istek, timeout=30) as yanit:
             sayfa, son_adres = yanit.read().decode("utf-8", "replace"), yanit.url
@@ -669,7 +666,7 @@ def main():
     while True:
         yeni = github_calisiyor()
         github = github if yeni is None else yeni
-        yaz("GitHub çalışıyor, yalnızca MediaMarkt, Vatan, n11 ve Mavi okunacak" if github
+        yaz("GitHub çalışıyor, yalnızca MediaMarkt, Vatan, n11, Mavi ve LTB okunacak" if github
             else "GitHub kendiliğinden çalışmıyor, tüm siteler okunacak")
         tur(db, yerel_kategoriler(kategoriler, github), lambda *a: telegrama_gonder(ayar, mesaj_metni(*a)))
         time.sleep(ayar["aralik"])
