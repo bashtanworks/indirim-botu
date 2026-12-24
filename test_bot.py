@@ -294,7 +294,7 @@ class FiyatTesti(unittest.TestCase):
         def mesaj(url, *etiket):
             u = {"ad": "Mont", "url": url, "fiyat": 80.0, "etiket": list(etiket)}; bot.satis_bilgisi_ekle(u); bot.satis_bilgisi_ekle(u); return u, bot.mesaj_metni(u, 100, 20)
         u, m = mesaj("https://www.koton.com/mont-1/", "📊 Son 5 günde", "#erkekgiyim #koton")
-        self.assertIn("20 TL daha ucuz\n📏 Beden: S, 2XL\n📊 Son 5 günde\n\n#erkekgiyim #koton\n\n<i>Fiyat ve bedenler ", m)
+        self.assertIn("20 TL daha ucuz\n📏 Beden: S, 2XL\n📊 Son 5 günde\n\n#koton\n\n<i>Fiyat ve bedenler ", m)
         self.assertEqual(istenen, ["https://www.koton.com/mont-1/?format=json"])
         _, m = mesaj("https://www.trendyol.com/x-p-7", "#ayakkabı #nike"); self.assertIn("📏 Numara: S, 2XL\n🏪 Satıcı: Koton\n", m)
         _, m = mesaj("https://www.trendyol.com/x-p-8", "#telefon"); self.assertIn("🏪", m); self.assertNotIn("📏", m); self.assertNotIn("bedenler", m)
@@ -552,7 +552,7 @@ class FiyatTesti(unittest.TestCase):
                     and not bot.re.search(bot.GENEL_SAYFA, bot.sayfa_adresi(x[0], 1).rstrip("/"))]
         self.assertEqual(belirsiz, [])  # listeye eklenen her kategorinin etiketi olmalı
         u = {"ad": "Nike Air", "url": t + "x-p-1", "fiyat": 80, "etiket": ["⭐ 4,5", "#ayakkabı #nike", "🧺 5 kişi"]}
-        self.assertIn("⭐ 4,5\n🧺 5 kişi\n\n#ayakkabı #nike\n\n<i>Fiyat", bot.mesaj_metni(u, 100, 20))
+        self.assertIn("⭐ 4,5\n🧺 5 kişi\n\n#nike\n\n<i>Fiyat", bot.mesaj_metni(u, 100, 20))
         v = {**u, "etiket": ["#erkekgiyim #nike"], "ad": "Nike Mont"}
         self.assertIn("\n#ayakkabı #nike #erkekgiyim\n", bot.kampanya_metni([(u, 100, 20.0), (v, 100, 20.0)]))
 
@@ -564,7 +564,7 @@ class FiyatTesti(unittest.TestCase):
                 (G, "Skinny Fit Erkek Jean Pantolon", "jean"), (G, "Kargo Pantolon", "pantolon"), (G, "Calvin Klein Jeans Beyaz Erkek T-Shirt LV04", "tişört"), (G, "2'li Takım Sweatshirt Eşofman Altı", "eşofman"),
                 (G, "Erkek 7'li Pamuklu Patik Çorabı", "çorap"), (G, "ŞİŞME MONT", "mont"), (G, "Suni Deri Kemer", "kemer"), (G, "Şişme Mont Gömlek Yaka Cepli", "mont"), (G, "Erkek Dokuma Bere", "şapka"), (G, "Kısa Kollu Basic", None), (G, "Takım", None),
                 (A, "Nike Halı Saha Ayakkabısı", "sporayakkabı"), (A, "New Balance Günlük Spor Ayakkabısı", "sneaker"), (A, "Hakiki Deri Bot", "bot"), (A, "adidas TERREX", None),
-                (M, "Bosch Filtre Kahve Makinesi", "kahve"), (M, "Emsan Paslanmaz Çelik Kettle", "çay"), (M, "Düdüklü Tencere Seti", "tencere"), (M, "Yoğurt Yapma Makinesi", None), ("evaletleri", "Vantilatör", None)):
+                (M, "Bosch Filtre Kahve Makinesi", "kahve"), (M, "Emsan Paslanmaz Çelik Kettle", "çay"), (M, "Düdüklü Tencere Seti", "tencere"), (M, "Yoğurt Yapma Makinesi", None), ("kişiselbakım", "Philips Yüz/Saç/Sakal Tıraş Makinesi, Islak&Kuru", "tıraş"), ("kişiselbakım", "Saç Kurutma Makinesi", "saçbakım"), ("evaletleri", "Vantilatör", None)):
             self.assertEqual(k(ana, ad), beklenen, ad)
         self.assertEqual(k(G, "Basic Regular Fit", "koton-erkek-kazak"), "kazak")   # ad yetmezse sayfa adresi
         self.assertEqual(k(G, "Triko Kazak", "koton-erkek-mont"), "kazak")          # ad önce gelir
@@ -579,9 +579,11 @@ class FiyatTesti(unittest.TestCase):
         def u(no, ad, etiket, fiyat=60.0): return {"ad": ad, "url": f"https://www.trendyol.com/x-p-{no}", "fiyat": fiyat, "etiket": ["⭐ 4,5 (20 değerlendirme)", etiket]}
         def oku(m): return [(x["ad"], x["eski"], x["fiyat"], x["sira"], x["kategori"]) for x in bot.mesaj_urunleri(self.kanal_govdesi(m))]
         a = {**u(1, "Koton Kazak", "#erkekgiyim #kazak #koton"), "sira": 7}
-        self.assertTrue(bot.mesaj_metni(a, 100, 40).startswith("7️⃣ 🔥 <b>%40 indirim</b> · Trendyol\n👕 Giyim › Kazak\n\n<a "))
+        self.assertTrue(bot.mesaj_metni(a, 100, 40).startswith("7️⃣ 🔥 <b>%40 indirim</b> · Trendyol\n👕 #erkekgiyim › #kazak\n\n<a "))
+        self.assertEqual(bot.mesaj_metni(a, 100, 40).count("#"), 3)                  # etiketler altta yinelenmez, marka altta kalır
+        self.assertNotIn("#", bot.mesaj_metni({**a, "etiket": ["⭐ 4"]}, 100, 40))
         for m in (bot.mesaj_metni(a, 100, 40), bot.bitti_metni(a, 100, 100)): self.assertEqual(oku(m), [("Koton Kazak", 100.0, 60.0, 7, "👕 Giyim › Kazak")])
-        self.assertEqual(oku(bot.mesaj_metni({**a, "etiket": ["#mutfak #kahve"]}, 100, 40).replace("🍳 Mutfak › Kahve makinesi\n", ""))[0][4], "🍳 Mutfak › Kahve makinesi")  # eski mesaj
+        self.assertEqual(oku(bot.mesaj_metni({**a, "etiket": ["#mutfak #kahve"]}, 100, 40).replace("🍳 #mutfak › #kahve\n", "").replace("\n<i>", "\n#mutfak #kahve\n\n<i>"))[0][4], "🍳 Mutfak › Kahve makinesi")  # eski mesaj
         for adet in (2, 6):                                                          # az üründe satırlar açıkta, çoksa kategori kategori kapalı
             liste = [(u(i, f"Defacto Mont {i}", "#erkekgiyim #mont #defacto", 50.0 + i), 100.0, 50.0 - i) for i in range(adet)]
             liste += [(u(20 + i, f"Defacto Çorap {i}", "#erkekgiyim #çorap #defacto", 60.0 + i), 100.0, 40.0 - i) for i in range(adet + 1)]
@@ -1115,8 +1117,8 @@ class FiyatTesti(unittest.TestCase):
         yol, g = istekler[1]
         self.assertEqual((yol, g["message_id"], len(g["reply_markup"]["inline_keyboard"][0])), ("editMessageText", 57, 1))
         self.assertNotIn("style", g["reply_markup"]["inline_keyboard"][0][0])   # biten indirimin düğmesi yeşil değil
-        self.assertEqual(g["text"], '⛔ <b>İndirim bitti</b> · Karaca\n🍳 Mutfak\n\n<a href="https://www.karaca.com/urun/a">Kettle &lt;1&gt;</a>\n\n'
-                         'Fiyatı şimdi <b>1.950 TL</b>\n<s>2.000 TL → 1.600 TL</s>\n\n#mutfak\n')
+        self.assertEqual(g["text"], '⛔ <b>İndirim bitti</b> · Karaca\n🍳 #mutfak\n\n<a href="https://www.karaca.com/urun/a">Kettle &lt;1&gt;</a>\n\n'
+                         'Fiyatı şimdi <b>1.950 TL</b>\n<s>2.000 TL → 1.600 TL</s>\n')
         bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1620.0, False)
         self.assertIn("%19 indirim", istekler[2][1]["text"]); self.assertIn("<b>1.620 TL</b>\n💰 380 TL", istekler[2][1]["text"])
         bot.mesaj_duzenle(a, 58, [(urun, 2000, 20.0)] * 6, 2000.0, True)

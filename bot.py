@@ -119,9 +119,12 @@ ALT_KATEGORILER = {  # ana kategori: (etiket, alt kategorinin adı, ürün adın
         ("blender", "Blender ve mikser", r"blender|mikser|rondo|dograyici|smoothie|robotu|kiyma|cirpici|ogutucu|karistirici"), ("fritöz", "Fritöz", r"fritoz|airfryer|air-fryer"),
         ("tost", "Tost ve ızgara", r"tost|izgara|waffle|ekmek-kizartma|grill"), ("tencere", "Tencere ve tava", r"tencere|tava|wok"),
         ("fırın", "Fırın", r"firin|mikrodalga"), ("sıkacak", "Meyve sıkacağı", r"sikaca[kg]|juicer")),
+    "kişiselbakım": (
+        ("tıraş", "Tıraş makinesi", r"tiras|sakal|trimmer|sac-kesme"), ("epilasyon", "Epilasyon", r"epilator|epilasyon|lazer-epilasyon"),
+        ("saçbakım", "Saç bakımı", r"sac-(kurutma|duzlestirici|sekillendirici|masasi)|fon-makine")),
 }
 ALT_ADLAR = {e: ad for alt in ALT_KATEGORILER.values() for e, ad, _ in alt} | {k: ad for k, (_, ad) in KONU_KATEGORISI.items()}
-KATEGORI_SATIRI = "(?m)^(?:" + "|".join(ANA_KATEGORILER.values()) + ").*$"
+KATEGORI_SATIRI = "(?m)^(?:" + "|".join(ANA_KATEGORILER.values()) + "|(?:" + "|".join(a.split()[0] for a in ANA_KATEGORILER.values()) + ") #).*$"
 GENEL_SAYFA = r"elektrikli-ev-aletleri(-x-c1104)?/?$|ev-aletleri-yasam"  # karışık sayfada etikete ürün adı karar verir
 KANAL_SAYFASI = "https://t.me/s/indirimfinder1?before="  # kanalın herkese açık sayfası; listeler ve ürün numarası buradan çıkarılır
 KANAL_MESAJI = "https://t.me/indirimfinder1/"
@@ -961,12 +964,25 @@ def alt_kategori(ana, *kaynaklar):
     return None
 
 
-def kategori_satiri(etiketler):
-    """Etiketlerden "👕 Giyim › Sweatshirt" satırı; kategori belli değilse boş yazı."""
+def etiketleri_ayir(etiketler):
+    """(ana kategori, alt kategori, kalan etiketler): ["#erkekgiyim #kazak #koton"] için ("erkekgiyim", "kazak", ["koton"])."""
     konular = re.findall(r"#(\w+)", " ".join(e for e in etiketler if e[0] == "#"))
     ana = next((k if k in ANA_KATEGORILER else KONU_KATEGORISI[k][0] for k in konular if k in ANA_KATEGORILER or k in KONU_KATEGORISI), None)
-    alt = next((ALT_ADLAR[k] for k in konular if k in ALT_ADLAR), None)
-    return ANA_KATEGORILER[ana] + (f" › {alt}" if alt else "") if ana else ""
+    alt = next((k for k in konular if ana and k in ALT_ADLAR), None)
+    return ana, alt, [k for k in konular if k not in (ana, alt)]
+
+
+def kategori_satiri(etiketler):
+    """Etiketlerden "👕 Giyim › Sweatshirt" yazısı; kategori belli değilse boş yazı."""
+    ana, alt, _ = etiketleri_ayir(etiketler)
+    return ANA_KATEGORILER[ana] + (f" › {ALT_ADLAR[alt]}" if alt else "") if ana else ""
+
+
+def etiket_satirlari(etiketler):
+    """Mesajın üstündeki "👕 #erkekgiyim › #sweatshirt" ve altındaki "#koton" satırı. Etikete dokununca o kategorinin ürünleri açılır."""
+    ana, alt, kalan = etiketleri_ayir(etiketler)
+    ust = f"{ANA_KATEGORILER[ana].split()[0]} #{ana}" + (f" › #{alt}" if alt else "") + "\n" if ana else ""
+    return ust, f"\n{' '.join(f'#{k}' for k in kalan)}\n" if kalan else ""
 
 
 def konu_etiketi(adres, urun):
@@ -1220,7 +1236,9 @@ def mesaj_urunleri(govde):
     baglantilar = re.findall(r'(?s)<a href="(https://[^"]+)"[^>]*>(.*?)</a>(.*?)(?=<a href="https://|$)', govde)
     # Kategori satırı tek ürünlü mesajda başlığın altında, toplu mesajda o kategorinin ürünlerinin üstündedir; eski mesajda etiketten bulunur.
     ilk_ek = duz_yazi(govde[:govde.find('<a href="https://')])
-    kategori = (re.findall(KATEGORI_SATIRI, ilk_ek) or [kategori_satiri(re.findall(r"#\w+", metin))])[-1]
+    kategori = (re.findall(KATEGORI_SATIRI, ilk_ek) or ["#"])[-1]
+    if "#" in kategori:
+        kategori = kategori_satiri(re.findall(r"#\w+", metin))
     for i, (url, ad, ek) in enumerate(baglantilar):
         ad, ek = duz_yazi(ad), duz_yazi(ek)
         kategori, sonraki = re.sub(r" \(\d+\)$", "", kategori), (re.findall(KATEGORI_SATIRI, ek) or [kategori])[-1]
@@ -1435,15 +1453,15 @@ def mesaj_siralari(metin):
 
 def mesaj_metni(urun, eski, oran):
     etiketler = urun.get("etiket", [])
+    ust, alt = etiket_satirlari(etiketler)
     return (
         f"{sira_basligi(urun)}{'🔥' if oran >= ALEV else '📉'} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
-        + "".join(f"{k}\n" for k in (kategori_satiri(etiketler),) if k) +
-        f"\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
+        f"{ust}\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
         f"💰 {tl(round(eski - urun['fiyat']))} daha ucuz\n"
         + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
         + "".join(f"{html.escape(e)}\n" for e in etiketler if e[0] != "#")
-        + "".join(f"\n{e}\n" for e in etiketler if e[0] == "#") +
+        + alt +
         f"\n<i>Fiyat{' ve bedenler' if any(e[0] == '📏' for e in etiketler) else ''} {datetime.now():%H:%M} itibarıyladır, değişebilir.</i>"
     )
 
@@ -1454,11 +1472,10 @@ def sira_basligi(urun):
 
 
 def bitti_metni(urun, eski, son):
-    etiket = "".join(f"\n{e}\n" for e in urun.get("etiket", []) if e[0] == "#")
+    ust, alt = etiket_satirlari(urun.get("etiket", []))
     return (f"{sira_basligi(urun)}⛔ <b>İndirim bitti</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
-            + "".join(f"{k}\n" for k in (kategori_satiri(urun.get("etiket", [])),) if k) +
-            f"\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
-            f"Fiyatı şimdi <b>{tl(son)}</b>\n<s>{tl(eski)} → {tl(urun['fiyat'])}</s>\n{etiket}")
+            f"{ust}\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
+            f"Fiyatı şimdi <b>{tl(son)}</b>\n<s>{tl(eski)} → {tl(urun['fiyat'])}</s>\n{alt}")
 
 
 def tekil_urunler(liste):
