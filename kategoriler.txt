@@ -365,27 +365,14 @@ https://www.vestel.com.tr/karistirici-ve-dograyici-c-1988 dakika=30
 https://www.vestel.com.tr/elektrikli-pisiriciler-c-1979 dakika=30
 https://www.vestel.com.tr/klimalar-c-40 dakika=30
 
-# Itopya (tek istekte 100 ürün)
-https://www.itopya.com/monitor_k5?pg=5 dakika=30
-https://www.itopya.com/notebook_k14?pg=5 indirim=5 dakika=30
-https://www.itopya.com/tablet_k24?pg=5 indirim=4 dakika=180
-https://www.itopya.com/ekran-karti_k11?pg=5 dakika=30
-https://www.itopya.com/islemci_k8?pg=5 dakika=30
-https://www.itopya.com/ram_k10?pg=5 dakika=30
-https://www.itopya.com/ssd_k20?pg=5 dakika=30
-https://www.itopya.com/kulaklik_k18?pg=5 dakika=30
-https://www.itopya.com/klavye_k6?pg=5 dakika=30
-https://www.itopya.com/mouse_k15?pg=5 dakika=30
-https://www.itopya.com/konsollar_k74?pg=5 dakika=30
-
 # Ayakkabı mağazaları: yalnızca adidas, Nike, Puma, Slazenger ve New Balance'ın erkek ayakkabıları izlenir
 https://www.superstep.com.tr/erkek-ayakkabi/ dakika=30
 https://www.sportive.com.tr/adidas-erkek-ayakkabi/ dakika=30
 https://www.sportive.com.tr/nike-erkek-ayakkabi/ dakika=30
 https://www.sportive.com.tr/puma-erkek-ayakkabi/ dakika=30
 https://www.sportive.com.tr/new-balance/ dakika=30
-https://www.korayspor.com/adidas-erkek-ayakkabi/ dakika=30
-https://www.korayspor.com/erkek-nike-ayakkabi/ dakika=30
-https://www.korayspor.com/erkek-puma-ayakkabilari/ dakika=30
-https://www.korayspor.com/newbalance-erkek-ayakkabi/ dakika=30
-https://www.korayspor.com/slazenger/ dakika=60 sayfa=1
+https://www.korayspor.com/adidas-erkek-ayakkabi/ dakika=60
+https://www.korayspor.com/erkek-nike-ayakkabi/ dakika=60
+https://www.korayspor.com/erkek-puma-ayakkabilari/ dakika=60
+https://www.korayspor.com/newbalance-erkek-ayakkabi/ dakika=60
+https://www.korayspor.com/slazenger/ dakika=60

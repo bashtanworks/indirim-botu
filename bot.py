@@ -44,18 +44,17 @@ SAYFALAR = {  # site: (sayfa parametresi, okunacak sayfa, dolu bir sayfadaki ür
     "www.vestel.com.tr": ("page", 2, 5),       # sayfada 24 ürün; tükenenler sayılmaz
     "www.superstep.com.tr": ("page", 10, 10),  # sayfada 48 ürün; yalnızca izlenen markalar sayılır
     "www.sportive.com.tr": ("page", 4, 10),
-    "www.korayspor.com": ("page", 4, 10),
 }   # Vatan'ın robots.txt'i sonraki sayfaları yasaklar, n11 botlara 403 veriyor
 IZINLI_SORGU = {("www.koton.com", "attributes_filterable_gender=Erkek"),
-                ("www.n11.com", "m=Apple"), ("www.n11.com", "m=Samsung"),
-                ("www.itopya.com", "pg=5")}  # ilk 5 sayfayı tek sayfada verir: 100 ürün
+                ("www.n11.com", "m=Apple"), ("www.n11.com", "m=Samsung")}
 ARKA_SAYFA_DAKIKA = 60   # 2. ve sonraki sayfaların en sık okunma aralığı (dakika= varsa onun en az iki katı)
 EK_SAYFA_DAKIKA = 180    # sayfa=8 ile istenen daha arkadaki sayfalar (dakika= varsa onun en az dört katı)
 YENI_SAYFA_GECIKMESI = 1.5  # hiç okunmamış sayfa, süresini bu kadar aşmış sayılarak sıraya girer
+HIZLI_ACILAN = {"www.ltbjeans.com": 10}  # bilgisayardan az süre okunan site; her turda bir değil 10 yeni sayfa açılır
 SITE_SAYFA_SINIRI = 56   # bir turda aynı siteden en çok bu kadar sayfa okunur
 SITE_SINIRI = dict.fromkeys(  # bu mağazalar turu uzatmasın diye her birinden bir turda en çok 9 sayfa okunur
     ("www.lcw.com", "www.colins.com.tr", "www.kigili.com", "www.boyner.com.tr", "www.karaca.com", "www.vestel.com.tr",
-     "www.itopya.com", "www.superstep.com.tr", "www.sportive.com.tr", "www.korayspor.com"), 9)
+     "www.superstep.com.tr", "www.sportive.com.tr", "www.korayspor.com"), 9)
 SITE_SINIRI["www.kigili.com"] = 4
 YUKLEME_PAYI = 2         # sayfanın yüklenme süresinin en çok bu kadar saniyesi SAYFA_ARASI'na sayılır
 ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
@@ -99,8 +98,7 @@ OZET_ADET = 5             # gece 00:00'da giden günlük listenin her bölümün
 AYLAR = "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık".split()
 GITHUB_DEPO = "bashtanworks/indirim-botu"
 GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com", "www.n11.com",
-                   "www.itopya.com", "www.korayspor.com",
-                   "www.mavi.com", "www.ltbjeans.com"}  # son ikisi yurt dışından geleni yabancı sitesine yollar
+                   "www.korayspor.com", "www.mavi.com", "www.ltbjeans.com"}  # son ikisi yurt dışından geleni yabancı sitesine yollar
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
 GECMIS_GUN = 30          # mesajda bu kadar günlük fiyat geçmişine bakılır
@@ -128,7 +126,6 @@ SITELER = {
     "www.boyner.com.tr": ("Boyner", r"/erkek-[a-z0-9-]+-x-g3730-c\d+", r"-p-(\d+)$"),
     "www.karaca.com": ("Karaca", r"/[a-z0-9-]+", r"/urun/([\w-]+)$"),
     "www.vestel.com.tr": ("Vestel", r"/[a-z0-9-]+-c-\d+", r"-p-(\d+)$"),
-    "www.itopya.com": ("Itopya", r"/[a-z0-9-]+_k\d+", r"_u(\d+)$"),
     "www.superstep.com.tr": ("SuperStep", r"/erkek-ayakkabi/", r"^/urun/([\w-]+/[\w-]+)/$"),
     "www.sportive.com.tr": ("Sportive", r"/[a-z0-9-]+/", r"^/([\w-]+)/$"),
     "www.korayspor.com": ("Korayspor", r"/[a-z0-9-]+/", r"^/([\w-]+)/$"),
@@ -467,28 +464,6 @@ def vestel_ayikla(sayfa, adres):
     return urunler
 
 
-def itopya_ayikla(sayfa, adres):
-    urunler = {}
-    for kart in sayfa.split('data-urun-id="')[1:]:
-        try:
-            baslik = re.search(r'<a class="title" href="([^"]+_u\d+)">(.*?)</a>', kart, re.S)
-            kutu = re.search(r'class="product-price">(.*?)</div>', kart, re.S).group(1)
-            url = urljoin(adres, baslik.group(1))
-            urun = {"ad": html.unescape(baslik.group(2)).strip(), "url": url,
-                    "fiyat": tl_oku(re.search(r"<strong>([^<]+)", kutu).group(1))}
-        except AttributeError:
-            continue
-        sepet = re.search(r'product-price-warning">\s*Sepette\s*([\d.,]+)', kutu)
-        if sepet and 0 < tl_oku(sepet.group(1)) < urun["fiyat"]:
-            urun.update(fiyat=tl_oku(sepet.group(1)), aciklama="Sepette geçerli fiyat")
-        dusuk = re.search(r"Son <b>(\d+) Günün</b>\s*En Düşük Fiyatı", kart)
-        if dusuk:
-            urun["etiket"] = [f"🔻 Son {dusuk.group(1)} günün en düşük fiyatı"]
-        if urun["fiyat"] > 0:
-            urunler[urun_kimligi(url)] = urun
-    return urunler
-
-
 def izlenen_ayakkabi(ad, cinsiyet):
     return ad.strip().lower() in AYAKKABI_MARKALARI and cinsiyet.strip().lower() in ("erkek", "unisex")
 
@@ -621,23 +596,96 @@ def satici_etiketleri(sayfa):
     return etiket
 
 
+def json_oku(sayfa, desen):
+    """Sayfada desenin hemen ardından başlayan JSON değeri."""
+    return json.JSONDecoder().raw_decode(sayfa, re.search(desen + r"\s*(?=[\[{])", sayfa).end())[0]
+
+
+def akinon_bedenleri(sayfa):
+    if not sayfa.lstrip().startswith("{"):  # SuperStep ve Sportive veriyi sayfanın içine kaçışlı yazar
+        sayfa = sayfa.replace('\\"', '"')
+    return [(o["label"], o["in_stock"]) for o in json_oku(sayfa, r'"attribute_name":\s*"Beden",\s*"options":')]
+
+
+def mavi_bedenleri(sayfa):
+    for blok in re.findall(r'<script[^>]*type="application/json"[^>]*>(.*?)</script>', sayfa, re.S):
+        degerler = (json.loads(blok).get("__spaTransferState__") or {}).get("values", []) if "outOfStock" in blok or "inStock" in blok else []
+        for liste in degerler:  # tekrarlanan değerler "~71" gibi, 36 tabanında sıra numarasıyla yazılı
+            if isinstance(liste, list):
+                bedenler = [b for b in liste if isinstance(b, list) and len(b) == 5 and re.fullmatch(r"\d{13}", str(b[1]))]
+                if bedenler:
+                    return [(b[2], (degerler[int(b[4][1:], 36)] if str(b[4]).startswith("~") else b[4]) == "inStock") for b in bedenler]
+    return []
+
+
+def koray_bedenleri(sayfa):
+    for blok in re.findall(r"<script[^>]*ld\+json[^>]*>(.*?)</script>", sayfa, re.S):
+        if '"hasVariant"' in blok:
+            veri = json.loads(blok)
+            return [(v["size"], v["offers"]["availability"].endswith("/InStock")) for v in (veri[0] if isinstance(veri, list) else veri)["hasVariant"] if "size" in v]
+    return []
+
+
+# site: ürün sayfasındaki (beden, stokta mı) listesi
+BEDENLER = {
+    "www.trendyol.com": lambda s: [(v["value"], v["inStock"]) for v in json_oku(s, r'"merchantListing":').get("variants", []) if v.get("value")],
+    "www.koton.com": akinon_bedenleri, "www.superstep.com.tr": akinon_bedenleri, "www.sportive.com.tr": akinon_bedenleri,
+    "www.mavi.com": mavi_bedenleri, "www.korayspor.com": koray_bedenleri,
+    "www.ltbjeans.com": lambda s: [(v["specValueName"], v["quantity"] > 0) for v in json_oku(s, r'<script id="__NEXT_DATA__"[^>]*>')
+                                   ["props"]["pageProps"]["product"]["variants"] if v["specName"] == "size"],
+    "www.lcw.com": lambda s: [(b, "out-of-stock" not in sinif) for b, sinif in re.findall(
+        r'data-label="([^"]+)"\s+data-size-id="\d+"\s+type="button"\s+class="([^"]*)"', s)],
+    "www.colins.com.tr": lambda s: [(b, stok == "havestock") for stok, b in re.findall(r'data-stock="(\w+)"\s+data-name="([^"]+)"', s)],
+    "www.boyner.com.tr": lambda s: [(v["Name"], v["StockCount"] > 0) for v in json_oku(s, r'"Variants":')],
+    "www.kigili.com": lambda s: [(re.sub(r"^(XX|\dX)$", r"\1L", v["title"].split(" / ")[-1]), v["available"]) for v in json_oku(s, r'<script type="application/json">\s*(?=\[\{"id":\d+,"title")')],
+}
+BEDEN_SIRASI = {b: i for i, grup in enumerate(("XXS", "XS", "S", "M", "L", "XL", "XXL 2XL", "XXXL 3XL", "4XL", "5XL", "6XL"))
+                for b in grup.split()}
+TEK_BEDEN = r"(?i)-|std|standart|tek( ebat| beden)?|one ?size"
+
+
+def beden_etiketi(site, sayfa, ayakkabi=False):
+    """"📏 Beden: S, M" ya da "📏 Beden: sadece S"; stoktakiler yazılır. Bedeni olmayan üründe None."""
+    bedenler = [str(b).strip() for b, stok in BEDENLER[site](sayfa) if stok]
+    bedenler = list(dict.fromkeys(b for b in bedenler if not re.fullmatch(TEK_BEDEN, b)))
+    if not bedenler:
+        return None
+    if all(re.fullmatch(r"\d+([.,]\d+)?", b) for b in bedenler):
+        bedenler = sorted((b.replace(",", ".") for b in bedenler), key=float)  # "40, 40,5" karışmasın diye noktalı
+    elif all(b.upper() in BEDEN_SIRASI for b in bedenler):
+        bedenler.sort(key=lambda b: BEDEN_SIRASI[b.upper()])
+    return f"📏 {'Numara' if ayakkabi else 'Beden'}: {'sadece ' if len(bedenler) == 1 else ''}{', '.join(bedenler)}"
+
+
 def satis_bilgisi_ekle(urun):
-    """Mesajdan önce ürün sayfasına bir kez bakar; bilgi alınamazsa mesaj bilgisiz gider."""
-    if urlsplit(urun["url"]).netloc != "www.trendyol.com" or "satis" in urun:
+    """Mesajdan önce ürün sayfasına bir kez bakar; bilgi alınamazsa mesaj bilgisiz gider.
+
+    Trendyol'dan satıcı ve satış bilgisi, giyim ve ayakkabıda bütün mağazalardan stoktaki bedenler alınır.
+    """
+    site = urlsplit(urun["url"]).netloc
+    konular = " ".join(e for e in urun.get("etiket", []) if e[0] == "#").split()
+    bedenli = site in BEDENLER and bool({"#erkekgiyim", "#ayakkabı"} & set(konular))
+    if "satis" in urun or not (bedenli or site == "www.trendyol.com"):
         return
     urun["satis"] = True
+    beden = None
     try:
-        time.sleep(SAYFA_ARASI)
-        istek = urllib.request.Request(urun["url"], headers={"User-Agent": KIMLIK})
+        time.sleep(SITE_ARASI.get(site, SAYFA_ARASI))
+        istek = urllib.request.Request(urun["url"] + ("?format=json" if site == "www.koton.com" else ""), headers={"User-Agent": KIMLIK})
         with urllib.request.urlopen(istek, timeout=30) as yanit:
             sayfa = yanit.read().decode("utf-8", "replace")
-        ek = satis_etiketleri(sayfa, urun_kimligi(urun["url"]))
+        ek = satis_etiketleri(sayfa, urun_kimligi(urun["url"])) if site == "www.trendyol.com" else []
     except Exception as hata:
         yaz(f"Satış bilgisi alınamadı ({hata})")
         return
+    if bedenli:
+        try:
+            beden = beden_etiketi(site, sayfa, "#ayakkabı" in konular)
+        except Exception as hata:
+            yaz(f"Beden bilgisi okunamadı ({hata!r}): {urun['url']}")
     if any(e.startswith("⏳") for e in ek):  # listedeki stok etiketiyle iki kez yazılmasın
         urun["etiket"] = [e for e in urun.get("etiket", []) if not e.startswith("⏳")]
-    urun["etiket"] = urun.get("etiket", []) + ek
+    urun["etiket"] = ([beden] if beden else []) + urun.get("etiket", []) + ek
 
 
 def trendyol_ayikla(sayfa, adres):
@@ -652,7 +700,7 @@ AYIKLAYICILAR = {"www.trendyol.com": trendyol_ayikla, "www.vatanbilgisayar.com":
                 "www.mavi.com": mavi_ayikla, "www.ltbjeans.com": ltb_ayikla,
                 "www.lcw.com": lcw_ayikla, "www.colins.com.tr": colins_ayikla, "www.kigili.com": kigili_ayikla,
                 "www.boyner.com.tr": boyner_ayikla, "www.karaca.com": karaca_ayikla, "www.vestel.com.tr": vestel_ayikla,
-                "www.itopya.com": itopya_ayikla, "www.superstep.com.tr": akinon_ayikla,
+                "www.superstep.com.tr": akinon_ayikla,
                 "www.sportive.com.tr": akinon_ayikla, "www.korayspor.com": koray_ayikla}
 
 
@@ -707,6 +755,12 @@ def veritabani(yol):
         # Önceki toplu mesajlar yalnızca ilk 10 ürünü gösteriyordu; hepsi görünsün diye bir kez düzenlenir.
         db.execute("UPDATE gonderi SET bitti=-1 WHERE json_array_length(liste) > ?", (KAMPANYA_LISTE,))
         db.execute("PRAGMA user_version = 1")
+        db.commit()
+    if db.execute("PRAGMA user_version").fetchone()[0] < 2:  # Itopya artık izlenmiyor
+        db.execute("DELETE FROM ara WHERE site='www.itopya.com'")
+        for tablo in ("urun", "bekleyen", "okuma", "sayfa"):
+            db.execute(f"DELETE FROM {tablo} WHERE url LIKE 'https://www.itopya.com/%'")
+        db.execute("PRAGMA user_version = 2")
         db.commit()
     return db
 
@@ -1181,7 +1235,7 @@ def mesaj_metni(urun, eski, oran):
         + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
         + "".join(f"{html.escape(e)}\n" for e in etiketler if e[0] != "#")
         + "".join(f"\n{e}\n" for e in etiketler if e[0] == "#") +
-        f"\n<i>Fiyat {datetime.now():%H:%M} itibarıyladır, değişebilir.</i>"
+        f"\n<i>Fiyat{' ve bedenler' if any(e[0] == '📏' for e in etiketler) else ''} {datetime.now():%H:%M} itibarıyladır, değişebilir.</i>"
     )
 
 
@@ -1261,7 +1315,8 @@ def mesaj_duzenle(ayar, no, liste, son, bitti):
         metin = bitti_metni(*liste[0][:2], son)
     else:
         urun, eski, _ = liste[0]
-        liste = [({**urun, "fiyat": son}, eski, (eski - son) / eski * 100)]
+        etiketler = [e for e in urun.get("etiket", []) if e[0] != "📏"]  # eski günün bedenleri artık doğru olmayabilir
+        liste = [({**urun, "fiyat": son, "etiket": etiketler}, eski, (eski - son) / eski * 100)]
         metin = mesaj_metni(*liste[0])
     telegrama_gonder(ayar, metin, dugmeler(liste, bitti), no)
 
@@ -1319,9 +1374,12 @@ def sirasi_gelenler(db, kategoriler, simdi):
     # 2 dakikalık pay, zamanlamadaki küçük kaymalar yüzünden bir tur beklenmesini önler.
     adet = dict(db.execute("SELECT url, adet FROM sayfa"))
 
-    def var(url):  # önceki sayfa dolu değilse bu sayfa yoktur
-        no = sayfa_no(url)
-        return no == 1 or adet.get(sayfa_adresi(url, no - 1), 0) >= SAYFALAR[urlsplit(url).netloc][2] * 0.8
+    def var(url):  # kendinden önce okunan son sayfa dolu değilse bu sayfa yoktur
+        no, site = sayfa_no(url), urlsplit(url).netloc
+        for onceki in range(no - 1, max(0, no - 1 - HIZLI_ACILAN.get(site, 1)), -1):
+            if sayfa_adresi(url, onceki) in adet:
+                return adet[sayfa_adresi(url, onceki)] >= SAYFALAR[site][2] * 0.8
+        return no == 1
 
     adaylar = [k for k in kategoriler
                if simdi - okuma.get(k[0], 0) >= k[3] * 60 - 120 and var(k[0])]

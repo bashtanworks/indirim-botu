@@ -7,7 +7,7 @@ on:
       site:
         description: "Denenecek site"
         type: choice
-        options: [magazalar, www.lcw.com, www.colins.com.tr, www.kigili.com, www.boyner.com.tr, www.karaca.com, www.vestel.com.tr, www.itopya.com, www.superstep.com.tr, www.sportive.com.tr, www.korayspor.com, www.n11.com, www.mediamarkt.com.tr, www.vatanbilgisayar.com, www.koton.com, www.mavi.com, www.ltbjeans.com]
+        options: [magazalar, www.lcw.com, www.colins.com.tr, www.kigili.com, www.boyner.com.tr, www.karaca.com, www.vestel.com.tr, www.superstep.com.tr, www.sportive.com.tr, www.korayspor.com, www.n11.com, www.mediamarkt.com.tr, www.vatanbilgisayar.com, www.koton.com, www.mavi.com, www.ltbjeans.com]
 
 permissions:
   contents: read

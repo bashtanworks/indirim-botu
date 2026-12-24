@@ -1,5 +1,7 @@
 import io
 import json
+import shutil
+import tempfile
 import unittest
 import bot
 
@@ -9,6 +11,8 @@ class FiyatTesti(unittest.TestCase):
     def setUp(self):
         self.db, self.giden = bot.veritabani(":memory:"), []
         self.addCleanup(self.db.close)
+        def ag_yok(*a, **k): raise OSError("testte ağ yok")
+        self.addCleanup(setattr, bot.urllib.request, "urlopen", bot.urllib.request.urlopen); bot.urllib.request.urlopen = ag_yok
 
     def gor(self, fiyat, saat, gonder=None):
         u = {"ad": "A <b> & B", "url": "https://www.trendyol.com/x-p-1", "fiyat": fiyat}
@@ -245,6 +249,73 @@ class FiyatTesti(unittest.TestCase):
             self.assertIn("80 TL", bot.mesaj_metni(u, 100, 20))
         finally:
             bot.urllib.request.urlopen, bot.SAYFA_ARASI = eski, bekle
+
+    BEDEN_SAYFALARI = {  # her mağazanın ürün sayfasındaki yazımı: S var, M tükenmiş, 2XL var
+        "www.trendyol.com": '{"merchantListing":{"merchant":{"name":"Koton"},"variants":[{"value":"S","inStock":true},{"value":"2XL","inStock":true},{"value":"M","inStock":false}],"otherMerchants":[]}}',
+        "www.koton.com": '{"variants":[{"attribute_name":"Renk","options":[{"label":"GRİ","in_stock":true}]},{"attribute_key":"b","attribute_name":"Beden","options":[{"label":"S","in_stock":true},{"label":"M","in_stock":false},{"label":"2XL","in_stock":true}]}]}',
+        "www.sportive.com.tr": '<script>push("x\\"attribute_name\\":\\"Renk\\",\\"options\\":[{\\"label\\":\\"Siyah\\",\\"in_stock\\":true}]},{\\"attribute_name\\":\\"Beden\\",\\"options\\":[{\\"label\\":\\"S\\",\\"in_stock\\":true},{\\"label\\":\\"M\\",\\"in_stock\\":false},{\\"label\\":\\"2XL\\",\\"in_stock\\":true}]")</script>',
+        "www.mavi.com": '<script type="application/json">{"a":1}</script><script id="n" type="application/json">' + json.dumps({"__spaTransferState__": {"values": [0] * 36 + [
+            [0, [-39, "8685211688180", "S", [-40, False, 13, "~11"], "~11"], [-39, "8685211688181", "M", "~12", "~13"], [-39, "8685211688182", "2XL", "~14", "inStock"]], "inStock", [-40, False, 0, "~13"], "outOfStock"]}}) + "</script>",
+        "www.korayspor.com": '<script type="application/ld+json">' + json.dumps({"hasVariant": [{"size": b, "offers": {"availability": "https://schema.org/" + s}} for b, s in (
+            ("2XL", "InStock"), ("S", "InStock"), ("M", "OutOfStock"))] + [{"offers": {"availability": "https://schema.org/InStock"}}]}) + "</script>",
+        "www.ltbjeans.com": '<script id="__NEXT_DATA__" type="application/json">' + json.dumps({"props": {"pageProps": {"product": {"variants": [
+            {"specName": "size", "specValueName": b, "quantity": n} for b, n in (("S", 42), ("M", 0), ("2XL", 1))]}}}}) + "</script>",
+        "www.lcw.com": "".join(f'<button data-displayorder="1"\n data-label="{b}"\n data-size-id="13"\n type="button"\n class="option-size-box{e}"\n>' for b, e in (("S", ""), ("M", " option-size-box__out-of-stock"), ("2XL", ""))),
+        "www.colins.com.tr": "".join(f'<label class="size-text" data-stock="{s}" data-name="{b}">' for b, s in (("S", "havestock"), ("M", "nostock"), ("2XL", "havestock"))),
+        "www.boyner.com.tr": '"beden":"","Variants":[{"Name":"S","StockCount":3},{"Name":"M","StockCount":0},{"Name":"2XL","StockCount":97}]',
+        "www.kigili.com": '<script type="application/json">{"a":1}</script><script type="application/json"> [{"id":4,"title":"Koyu / S","available":true},{"id":5,"title":"Koyu / M","available":false},{"id":6,"title":"Koyu / XX","available":true}]</script>',
+    }
+
+    def test_bedenler(self):
+        for site in bot.BEDENLER:
+            if site != "www.superstep.com.tr":  # Sportive ile aynı
+                with self.subTest(site=site):
+                    self.assertEqual(bot.beden_etiketi(site, self.BEDEN_SAYFALARI[site]), "📏 Beden: S, " + ("XXL" if "kigili" in site else "2XL"))
+        def boyner(*b, **k): return bot.beden_etiketi("www.boyner.com.tr", '"Variants":' + json.dumps([{"Name": x, "StockCount": 1} for x in b]), **k)
+        self.assertEqual(boyner("S"), "📏 Beden: sadece S")
+        self.assertEqual(boyner("44", "40,5", "40", "44", ayakkabi=True), "📏 Numara: 40, 40.5, 44")
+        self.assertEqual(boyner("XL", "XS", "3XL", "M", "S"), "📏 Beden: XS, S, M, XL, 3XL")
+        self.assertEqual(boyner("40-45", "36-40"), "📏 Beden: 40-45, 36-40")         # sırası bilinmeyen, sitenin sırasıyla kalır
+        for bos in ((), ("STD",), ("Tek Ebat",), ("Standart",), ("-",)): self.assertIsNone(boyner(*bos))
+
+    def test_beden_mesajda(self):
+        istenen = []; self.addCleanup(setattr, bot, "SAYFA_ARASI", bot.SAYFA_ARASI); bot.SAYFA_ARASI = 0
+        def ac(istek, timeout): istenen.append(istek.full_url); return io.BytesIO(self.BEDEN_SAYFALARI[bot.urlsplit(istek.full_url).netloc].encode())
+        bot.urllib.request.urlopen = ac
+        def mesaj(url, *etiket):
+            u = {"ad": "Mont", "url": url, "fiyat": 80.0, "etiket": list(etiket)}; bot.satis_bilgisi_ekle(u); bot.satis_bilgisi_ekle(u); return u, bot.mesaj_metni(u, 100, 20)
+        u, m = mesaj("https://www.koton.com/mont-1/", "📊 Son 5 günde", "#erkekgiyim #koton")
+        self.assertIn("20 TL daha ucuz\n📏 Beden: S, 2XL\n📊 Son 5 günde\n\n#erkekgiyim #koton\n\n<i>Fiyat ve bedenler ", m)
+        self.assertEqual(istenen, ["https://www.koton.com/mont-1/?format=json"])
+        _, m = mesaj("https://www.trendyol.com/x-p-7", "#ayakkabı #nike"); self.assertIn("📏 Numara: S, 2XL\n🏪 Satıcı: Koton\n", m)
+        _, m = mesaj("https://www.trendyol.com/x-p-8", "#telefon"); self.assertIn("🏪", m); self.assertNotIn("📏", m); self.assertNotIn("bedenler", m)
+        n = len(istenen); mesaj("https://www.boyner.com.tr/x-p-1", "#saat"); mesaj("https://www.teknosa.com/x-p-1", "#erkekgiyim"); self.assertEqual(len(istenen), n)
+        self.BEDEN_SAYFALARI = {"www.trendyol.com": '{"merchantListing":{"merchant":{"name":"Koton"},"variants":[{"value":"S"}]}}'}   # sayfa değişmiş
+        _, m = mesaj("https://www.trendyol.com/x-p-9", "#erkekgiyim"); self.assertNotIn("📏", m); self.assertIn("🏪 Satıcı: Koton", m)
+        giden = []; asil = bot.telegrama_gonder; self.addCleanup(setattr, bot, "telegrama_gonder", asil); bot.telegrama_gonder = lambda ayar, metin, *a: giden.append(metin)
+        bot.mesaj_duzenle({}, 5, [(u, 100.0, 20.0)], 82.0, False)                      # indirim geri gelince eski bedenler yazılmaz
+        self.assertIn("<b>82 TL</b>", giden[0]); self.assertNotIn("beden", giden[0].lower())
+
+    def test_itopya_kalkti(self):
+        for t, d in (("ara", ("www.itopya.com", 9e9, 1)), ("ara", ("www.n11.com", 9e9, 1)), ("okuma", ("https://www.itopya.com/monitor_k5?pg=5", 1))):
+            self.db.execute(f"INSERT INTO {t} VALUES ({','.join('?' * len(d))})", d)
+        self.db.execute("PRAGMA user_version = 1"); self.db.commit()
+        klasor = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, klasor, True)
+        yol = klasor + "/f.db"; y = bot.sqlite3.connect(yol); self.db.backup(y); y.close()
+        db = bot.veritabani(yol); self.addCleanup(db.close)
+        self.assertEqual((db.execute("SELECT site FROM ara").fetchall(), db.execute("SELECT * FROM okuma").fetchall()), ([("www.n11.com",)], []))
+        bot.tur(db, [], None)                                                          # tanınmayan site turu çökertmez
+
+    def test_ltb_hizli_acilir(self):
+        u = "https://www.ltbjeans.com/tr-TR/erkek"; k = [(u, 10, 0, 0)] + bot.arka_sayfalar((u, 10, 0, 0))
+        def okunacak(**adet):
+            self.db.execute("DELETE FROM sayfa")
+            for no, n in adet.items(): self.db.execute("INSERT INTO sayfa VALUES (?,?)", (bot.sayfa_adresi(u, int(no[1:])), n))
+            return sorted(bot.sayfa_no(x[0]) for x in bot.sirasi_gelenler(self.db, k, 1e6))
+        self.assertEqual(okunacak(), [1])
+        self.assertEqual(okunacak(s1=12), list(range(1, 12)))
+        self.assertEqual(okunacak(s1=12, s2=12, s3=5, s4=0), [1, 2, 3])                  # kategori 3. sayfada bitiyor
+        self.assertEqual(okunacak(s1=12, s2=12, s3=0), [1, 2, 3])
 
     def test_github_calisirken_yalniz_okuyamadiklari(self):
         k = bot.kategorileri_oku(10)
@@ -528,12 +599,6 @@ class FiyatTesti(unittest.TestCase):
         r = oku("https://www.vestel.com.tr/televizyonlar-c-26", "<style>.plp-card-price__sale{}</style>" + vestel(4184, 5) + vestel(4185, 0))
         self.assertEqual(ozet(r), [("4184", "Vestel 55'' TV", 58699.0, False)])
 
-        def itopya(no, ek=""): return (f'<div class="product" data-urun-id="{no}"><a class="title" href="/aoc-monitor_u{no}">AOC 27&quot; Monitör</a>'
-                                       f'<span> Son <b>7 Günün</b> En Düşük Fiyatı </span><span class="product-price"> <strong>63.143,96 <abbr>TL</abbr></strong>{ek}</span></div>')
-        r = oku("https://www.itopya.com/monitor_k5?pg=5", itopya(1) + itopya(2, ' <span class="product-price-warning">Sepette 44.999,00 TL</span>'))
-        self.assertEqual(ozet(r), [("1", 'AOC 27" Monitör', 63143.96, False), ("2", 'AOC 27" Monitör', 44999.0, True)])
-        self.assertEqual(r["www.itopya.com:1"]["etiket"], ["🔻 Son 7 günün en düşük fiyatı"])
-
     def test_ayakkabi_magazalari(self):
         def akinon(kod, marka, cinsiyet, tur="AYAKKABI", stok=True): return {
             "name": "Air Max", "base_code": kod, "listing_code": "N03", "price": "5599", "in_stock": stok, "currency_type": "try",
@@ -563,7 +628,6 @@ class FiyatTesti(unittest.TestCase):
         for u, ek in (("https://www.lcw.com/erkek-jean-t-194", "?sayfa=2"), ("https://www.colins.com.tr/c/erkek-jean-56", "?pagenumber=2")):
             self.assertEqual(bot.sayfa_adresi(u, 2), u + ek)
             self.assertEqual((bot.sayfa_no(u + ek), bot.sayfa_adresi(u + ek, 1)), (2, u))
-        self.assertEqual(bot.arka_sayfalar(("https://www.itopya.com/monitor_k5?pg=5", 10, 0, 30)), [])
         # Az sayfalı mağaza tura eşit yayılır, başta toplanıp büyük siteyi bekletmez.
         k = [(f"https://www.trendyol.com/s{i}", 10, 0, 0) for i in range(8)] + [(f"https://www.lcw.com/{i}", 10, 0, 0) for i in range(2)]
         self.assertEqual([i for i, x in enumerate(bot.siraya_koy(k)) if "lcw" in x[0]], [2, 7])
