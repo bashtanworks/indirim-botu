@@ -721,6 +721,60 @@ class FiyatTesti(unittest.TestCase):
         don({0: 1600, 1: 1600}); don(); don(saat_sonra=30)
         self.assertEqual(len(self.giden), 1)
 
+    def takip_kur(self, **ilk):
+        """Shopify yanıtlarını taklit eder; dönen işlev stok/fiyat değiştirip takibi bir kez çalıştırır."""
+        durum = {"stok": False, "fiyat": "2389.90", "liste": "", "para": "TRY", "beden": "M", **ilk}
+        def ac(istek, timeout):
+            self.assertNotIn("variant", istek.full_url)
+            v = {"id": 7, "title": durum["beden"]}
+            if istek.full_url.endswith(".json"):
+                return io.BytesIO(json.dumps({"product": {"title": "T", "variants": [{"id": 6, "price": "1", "price_currency": "TRY", "compare_at_price": ""}, {
+                    **v, "price": durum["fiyat"], "price_currency": durum["para"], "compare_at_price": durum["liste"]}]}}).encode())
+            return io.BytesIO(json.dumps({"title": "Luna <Takım>", "vendor": "COSA & Co", "options": [{"name": "Beden"}], "variants": [
+                {"id": 6, "available": True, "options": ["S"]}, {**v, "available": durum["stok"], "options": [durum["beden"]]}]}).encode())
+        asil = bot.urllib.request.urlopen; bot.urllib.request.urlopen = ac
+        self.addCleanup(setattr, bot.urllib.request, "urlopen", asil)
+        metinler = []
+        def calis(gonder=None, url="https://cosauniform.com/products/luna?variant=7", **yeni):
+            durum.update(yeni); metinler.clear()
+            hata = bot.takip_et(self.db, [url], gonder or (lambda *a: metinler.append(bot.takip_metni(*a))))
+            self.assertLessEqual(len(metinler), 1)
+            return hata if gonder else metinler[0] if metinler else None
+        return calis
+
+    def test_takip(self):
+        calis = self.takip_kur()
+        self.assertIsNone(calis()); self.assertIsNone(calis())                     # stokta yok, başka beden var: ses yok
+        m = calis(stok=True)
+        self.assertTrue(m.startswith("✅ <b>Stokta</b> · COSA &amp; Co\n"), m)
+        for parca in ("Luna &lt;Takım&gt;</a>\nBeden: <b>M</b>\n\n<b>2.389,90 TL</b>\n", "?variant=7"): self.assertIn(parca, m)
+        self.assertNotIn("⛔", m); self.assertNotIn("indirim", m)
+        self.assertIsNone(calis())                                                  # aynı haber bir kez
+        m = calis(fiyat="1911.92")
+        self.assertTrue(m.startswith("📉 <b>Fiyatı düştü</b>"), m); self.assertIn("<s>2.389,90 TL</s> → <b>1.911,92 TL</b> (%20 indirim)\n\n", m)
+        self.assertIsNone(calis()); self.assertIsNone(calis(fiyat="2389.90")); self.assertIsNone(calis(stok=False))
+        m = calis(fiyat="2000.00"); self.assertIn("⛔ Şu an stokta yok", m)         # stokta yokken de fiyat haberi gelir
+        m = calis(stok=True, fiyat="1900.00"); self.assertTrue(m.startswith("✅ <b>Stokta ve fiyatı düştü</b>"), m)
+        calis(stok=False); m = calis(stok=True, liste="2375.00")                    # sitenin üstünü çizdiği fiyat
+        self.assertTrue(m.startswith("✅ <b>Stokta</b>")); self.assertIn("<s>2.375 TL</s> → <b>1.900 TL</b> (%20 indirim)", m)
+
+    def test_takip_ilk_bakista_stokta(self):
+        self.assertIn("Stokta", self.takip_kur(stok=True)())
+        self.assertNotIn("Beden", self.takip_kur(stok=True, beden="Default Title")(url="https://x.com/products/y?variant=7"))
+
+    def test_takip_hatalari(self):
+        calis = self.takip_kur(); calis()
+        def patla(*a): raise RuntimeError("Telegram kapalı")
+        self.assertEqual(calis(patla, stok=True), 1)
+        self.assertIsNotNone(calis())                                               # gönderilemeyen haber kaybolmaz
+        self.assertIsNone(calis(para="USD", fiyat="55.00")); self.assertIsNone(calis(para="TRY", fiyat="2389.90"))
+        self.assertIsNone(calis(url="https://cosauniform.com/products/luna?variant=9"))  # beden kaldırılmış
+
+    def test_takip_dosyasi(self):
+        self.assertIn("https://cosauniform.com/products/lacivert-cosa-luna-takim?variant=39669482684587", bot.takip_listesi())
+        satirlar = [s for s in (bot.KLASOR / "takip.txt").read_text(encoding="utf-8").splitlines() if s.startswith("https")]
+        self.assertEqual(bot.takip_listesi(), satirlar)
+
     def test_biten_kampanya(self):
         don = self.bitis_kur(10)
         don({i: 1500 for i in range(10)}); self.assertEqual([len(a[0]) for a in self.giden], [10])

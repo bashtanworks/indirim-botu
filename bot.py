@@ -697,6 +697,7 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS gonderi_urun (no INTEGER, sku TEXT, eski REAL, yeni REAL, son REAL, bitti INTEGER,"
                " PRIMARY KEY (no, sku)) WITHOUT ROWID")
     db.execute("CREATE INDEX IF NOT EXISTS gonderi_sku ON gonderi_urun (sku)")
+    db.execute("CREATE TABLE IF NOT EXISTS takip (url TEXT PRIMARY KEY, stok INTEGER, fiyat REAL)")
     if db.execute("PRAGMA user_version").fetchone()[0] < 1:
         # Önceki toplu mesajlar yalnızca ilk 10 ürünü gösteriyordu; hepsi görünsün diye bir kez düzenlenir.
         db.execute("UPDATE gonderi SET bitti=-1 WHERE json_array_length(liste) > ?", (KAMPANYA_LISTE,))
@@ -989,6 +990,82 @@ def bitenleri_isaretle(db, simdi, duzenle):
             db.execute("DELETE FROM gonderi WHERE no=?", (no,))  # mesaj silinmiş ya da artık düzenlenemiyor
         db.commit()
     return sayi
+
+
+# ---------- tek ürün takibi ----------
+
+def takip_listesi():
+    dosya, liste = KLASOR / "takip.txt", []
+    for satir in dosya.read_text(encoding="utf-8-sig").splitlines() if dosya.exists() else []:
+        satir = satir.strip()
+        if re.fullmatch(r"https://[\w.-]+(/collections/[\w-]+)?/products/[\w%-]+\?variant=\d+", satir):
+            liste.append(satir)
+        elif satir and not satir.startswith("#"):
+            uyar(f"Takip satırı anlaşılamadı: {satir}")
+    return liste
+
+
+def takip_oku(url):
+    """Shopify mağazasındaki tek bir beden/rengin stok ve fiyatı."""
+    adres, no = url.split("?variant=")
+
+    def oku(uzanti):
+        istek = urllib.request.Request(adres + uzanti, headers={"User-Agent": KIMLIK})
+        with urllib.request.urlopen(istek, timeout=30) as yanit:
+            return json.load(yanit)
+
+    def sec(urun):
+        for v in urun["variants"]:
+            if v["id"] == int(no):
+                return v
+        raise ValueError("bu beden/renk artık satılmıyor")
+
+    urun, fiyat = oku(".js"), sec(oku(".json")["product"])  # stok yalnızca ilkinde, para birimi yalnızca ikincisinde var
+    secilen = sec(urun)
+    if fiyat["price_currency"] != "TRY":
+        raise ValueError(f"fiyat TL değil: {fiyat['price_currency']}")
+    return {"ad": urun["title"], "magaza": urun["vendor"], "url": url, "stok": bool(secilen["available"]),
+            "fiyat": float(fiyat["price"]), "liste": float(fiyat["compare_at_price"] or 0),
+            "secim": [(o["name"], deger) for o, deger in zip(urun["options"], secilen["options"]) if deger != "Default Title"]}
+
+
+def takip_et(db, liste, gonder):
+    """Stoğa gelen ya da fiyatı düşen ürünü yazar; gönderilemeyen mesaj sayısını döndürür (sonraki turda yeniden denenir)."""
+    gonderilemeyen = 0
+    for url in liste:
+        try:
+            urun = takip_oku(url)
+        except Exception as hata:
+            uyar(f"Takip edilen ürün okunamadı ({hata}): {url}")
+            continue
+        stok, eski = db.execute("SELECT stok, fiyat FROM takip WHERE url=?", (url,)).fetchone() or (0, urun["fiyat"])
+        yaz(f"Takip: {urun['ad']} {' '.join(d for _, d in urun['secim'])}, {'stokta' if urun['stok'] else 'stokta yok'}, {tl(urun['fiyat'])}")
+        geldi, dustu = urun["stok"] and not stok, urun["fiyat"] < eski
+        if geldi or dustu:
+            try:
+                gonder(urun, geldi, eski if dustu else None)
+            except Exception as hata:
+                gonderilemeyen += 1
+                yaz(f"Gönderilemedi, sonra yeniden denenecek: {hata}")
+                continue
+        db.execute("INSERT OR REPLACE INTO takip VALUES (?,?,?)", (url, urun["stok"], urun["fiyat"]))
+        db.commit()
+    return gonderilemeyen
+
+
+def takip_metni(urun, geldi, eski):
+    baslik = " ve ".join(["stokta"] * geldi + ["fiyatı düştü"] * bool(eski))
+    onceki = eski or (urun["liste"] if urun["liste"] > urun["fiyat"] else 0)
+    oran = int((onceki - urun["fiyat"]) / onceki * 100) if onceki else 0
+    return (
+        f"{'✅' if geldi else '📉'} <b>{baslik[0].upper()}{baslik[1:]}</b> · {html.escape(urun['magaza'])}\n\n"
+        f"<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n"
+        + "".join(f"{html.escape(ad)}: <b>{html.escape(deger)}</b>\n" for ad, deger in urun["secim"])
+        + (f"\n<s>{tl(onceki)}</s> → " if onceki else "\n") + f"<b>{tl(urun['fiyat'])}</b>"
+        + (f" (%{oran} indirim)" if oran else "")
+        + ("" if urun["stok"] else "\n⛔ Şu an stokta yok, gelince ayrıca yazılır")
+        + f"\n\n#takip\n\n<i>Stok ve fiyat {datetime.now():%H:%M} itibarıyladır, değişebilir.</i>"
+    )
 
 
 # ---------- Telegram ----------
@@ -1323,6 +1400,7 @@ def main():
         if siteler <= set(SITELER):
             kategoriler = [k for k in kategoriler if urlsplit(k[0]).netloc in siteler]
         db = veritabani(KLASOR / "deneme.db")
+        takip_et(db, takip_listesi(), lambda *a: print(takip_metni(*a)))
         tur(db, kategoriler, lambda *a: print(kampanya_metni(*a) if isinstance(a[0], list) else mesaj_metni(*a)))
         for site in {urlsplit(k[0]).netloc for k in kategoriler}:  # fiyatlar doğru mu, gözle karşılaştırmak için
             for satir in db.execute("SELECT sku, referans, ad FROM urun WHERE url LIKE ? ORDER BY sku LIMIT 4", (f"https://{site}/%",)):
@@ -1342,12 +1420,14 @@ def main():
 
     def gonder(*a): return mesaj_gonder(ayar, *a)
     def duzenle(*a): mesaj_duzenle(ayar, *a)
+    def takip(): return takip_et(db, takip_listesi(), lambda *a: telegrama_gonder(ayar, takip_metni(*a), dugmeler([a])))
 
     db = veritabani(KLASOR / "fiyatlar.db")
     if "--sure" in sys.argv:
         bitis = time.time() + float(sys.argv[sys.argv.index("--sure") + 1]) * 3600
         while True:
             basla = time.time()
+            takip()
             tur(db, kategoriler, gonder, duzenle)
             sonraki = max(time.time(), basla + ayar["aralik"])
             if sonraki >= bitis:
@@ -1355,7 +1435,9 @@ def main():
             time.sleep(sonraki - time.time())
 
     if "--tek" in sys.argv:
+        takip_hatasi = takip()  # stok çabuk biter; uzun süren turdan önce bakılır
         denenen, okunan, gonderilemeyen = tur(db, kategoriler, gonder, duzenle)
+        gonderilemeyen += takip_hatasi
         if denenen and not okunan:
             sys.exit("Hiç ürün okunamadı.")
         if gonderilemeyen:
@@ -1370,6 +1452,8 @@ def main():
         yaz("GitHub çalışıyor, yalnızca onun okuyamadığı siteler okunacak: " + ", ".join(sorted(SITELER[s][0] for s in GITHUB_OKUYAMAZ))
             if github
             else "GitHub kendiliğinden çalışmıyor, tüm siteler okunacak")
+        if not github:  # yoksa aynı haber iki kez gider
+            takip()
         tur(db, yerel_kategoriler(kategoriler, github), gonder, duzenle)
         time.sleep(ayar["aralik"])
 

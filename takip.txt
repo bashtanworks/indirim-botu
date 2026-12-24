@@ -1,0 +1,5 @@
+# Tek tek izlenen ürünler: beden/renk stoğa gelince ve fiyatı düşünce kanala yazılır. Her tur (10 dakikada bir) bakılır.
+# Her satıra bir adres; adreste ?variant= bulunmalı (sitede beden seçilince görünür). Yalnızca Shopify ile kurulmuş mağazalar okunur.
+# Bırakmak için satırın başına # koy.
+
+https://cosauniform.com/products/lacivert-cosa-luna-takim?variant=39669482684587
