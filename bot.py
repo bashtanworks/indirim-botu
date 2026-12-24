@@ -62,7 +62,7 @@ ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
 KAMPANYA_SINIRI = 4      # aynı markadan bir turda bundan çok indirim çıkarsa hepsi tek mesajda toplanır
 KAMPANYA_LISTE = 10      # toplu mesajda açıkta duran ürün; kalanlar dokununca açılan bölümdedir
-MESAJ_BOYU = 3900        # Telegram'ın sınırı 4096 karakter ve 100 biçim (bağlantı, kalın yazı…);
+MESAJ_BOYU = 4000        # Telegram'ın sınırı 4096 karakter ve 100 biçim (bağlantı, kalın yazı…);
 MESAJ_BICIMI = 90        # sığmayan ürünler ikinci bir toplu mesajla gider
 KAMPANYA_ARA = 3600      # aynı markanın iki toplu mesajı arasındaki en kısa süre (saniye)
 KAMPANYA_ESIGI = 10      # indirim sınırı bundan düşük kategoriler (telefon, tablet, laptop) toplanmaz, hemen gider
@@ -93,8 +93,13 @@ KONULAR = (
     (r"klima", "klima"), (r"isitici", "ısıtıcı"), (r"(^|-|/)utu", "ütü"),
 )
 GENEL_SAYFA = r"elektrikli-ev-aletleri(-x-c1104)?/?$|ev-aletleri-yasam"  # karışık sayfada etikete ürün adı karar verir
-KANAL_SAYFASI = "https://t.me/s/indirimfinder1?before="  # kanalın herkese açık sayfası; günlük liste buradan çıkarılır
-OZET_ADET = 5             # gece 00:00'da giden günlük listenin her bölümündeki ürün
+KANAL_SAYFASI = "https://t.me/s/indirimfinder1?before="  # kanalın herkese açık sayfası; listeler ve ürün numarası buradan çıkarılır
+KANAL_MESAJI = "https://t.me/indirimfinder1/"
+OZET_ADET = 10            # gece 00:00'da giden günlük listenin her bölümündeki ürün
+SAATLIK_ADET = 20         # saatlik listedeki ürün
+SAATLIK_EN_AZ = 3         # bir saatte bundan az ürün paylaşıldıysa liste gitmez, ürünler sonraki saatin listesine katılır
+SAATLIK_EN_UZUN = 3       # saatlik liste en çok bu kadar saat geriye gider
+RAKAM = "[0-9]\ufe0f?\u20e3"  # 5️⃣ gibi bir emoji rakam
 AYLAR = "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık".split()
 GITHUB_DEPO = "bashtanworks/indirim-botu"
 GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com", "www.n11.com",
@@ -762,6 +767,9 @@ def veritabani(yol):
     db.execute("CREATE INDEX IF NOT EXISTS gonderi_sku ON gonderi_urun (sku)")
     db.execute("CREATE TABLE IF NOT EXISTS takip (url TEXT PRIMARY KEY, stok INTEGER, fiyat REAL)")
     db.execute("CREATE TABLE IF NOT EXISTS ozet (gun TEXT PRIMARY KEY)")  # günlük listesi gönderilen günler
+    db.execute("CREATE TABLE IF NOT EXISTS saatlik (bitis REAL PRIMARY KEY)")  # son saatlik listenin bitiş saati
+    db.execute("CREATE TABLE IF NOT EXISTS sabit (tur TEXT PRIMARY KEY, no INTEGER)")  # botun sabitlediği son listeler
+    db.execute("CREATE TABLE IF NOT EXISTS sayac (gun TEXT PRIMARY KEY, adet INTEGER)")  # o gün paylaşılan son ürünün numarası
     if db.execute("PRAGMA user_version").fetchone()[0] < 1:
         # Önceki toplu mesajlar yalnızca ilk 10 ürünü gösteriyordu; hepsi görünsün diye bir kez düzenlenir.
         db.execute("UPDATE gonderi SET bitti=-1 WHERE json_array_length(liste) > ?", (KAMPANYA_LISTE,))
@@ -1029,7 +1037,7 @@ def gonderiyi_kaydet(db, no, liste, simdi):
         db.execute("DELETE FROM gonderi_urun WHERE sku=? AND bitti=1", (urun["sku"],))
         db.execute("INSERT OR REPLACE INTO gonderi_urun VALUES (?,?,?,?,?,0)",
                    (no, urun["sku"], eski, urun["fiyat"], urun["fiyat"]))
-    alanlar = ("ad", "url", "fiyat", "aciklama", "etiket")
+    alanlar = ("ad", "url", "fiyat", "aciklama", "etiket", "sira")
     db.execute("INSERT OR REPLACE INTO gonderi VALUES (?,?,0,?)", (no, simdi, json.dumps(
         [({k: urun[k] for k in alanlar if k in urun}, eski, oran) for urun, eski, oran in liste], ensure_ascii=False)))
 
@@ -1142,15 +1150,18 @@ def takip_metni(urun, geldi, eski):
 
 def mesaj_urunleri(govde):
     """Kanal sayfasındaki bir mesajın ürünleri. Bilgisayardan giden mesajlar da kanalda olduğu için veritabanına değil buraya bakılır."""
-    def duz(parca): return html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br/?>", "\n", parca))).strip()
-    if "#günlükliste" in govde:
+    metin = duz_yazi(govde)
+    if re.search("#(günlük|saatlik)liste", metin):
         return []
-    bitti, urunler = duz(govde).startswith("⛔"), []
+    siralar = mesaj_siralari(metin)
+    metin = re.sub(rf"^({RAKAM}|[–\s])+", "", metin)
+    bitti, urunler = metin.startswith("⛔"), []
     baglantilar = re.findall(r'(?s)<a href="(https://[^"]+)"[^>]*>(.*?)</a>(.*?)(?=<a href="https://|$)', govde)
-    for url, ad, ek in baglantilar:
-        ad, ek = duz(ad), duz(ek)
-        if len(baglantilar) == 1:  # tek ürünlük mesaj: ilk satır başlık, ikincisi ürünün adı
-            ek = duz(govde)
+    for i, (url, ad, ek) in enumerate(baglantilar):
+        ad, ek = duz_yazi(ad), duz_yazi(ek)
+        if len(baglantilar) == 1 and not re.match(r"\S+ (\d+ üründe indirim|Kampanya bitti)", metin):
+            # tek ürünlük mesaj: ilk satır başlık, ikincisi ürünün adı
+            ek = metin
             ad = [s for s in ek.splitlines() if s.strip()][1:2]
             ad = ad[0] if ad else ""
         cift = re.search(r"([\d.,]+) TL\s*→\s*([\d.,]+) TL", ek)
@@ -1163,48 +1174,90 @@ def mesaj_urunleri(govde):
         else:
             continue
         if oran > 0:
-            urunler.append({"ad": ad, "url": html.unescape(url), "eski": eski, "fiyat": yeni, "oran": oran, "bitti": bitti})
+            urunler.append({"ad": ad, "url": html.unescape(url), "eski": eski, "fiyat": yeni, "oran": oran, "bitti": bitti,
+                            "sira": siralar[0] + i if siralar else None})
     return urunler
 
 
-def kanal_gunu(gun):
-    """O gün kanalda paylaşılan ürünler; aynı ürün ve aynı markanın fiyatı aynı biçimde inen benzerleri (renkler) bir kez."""
-    bas = datetime(gun.year, gun.month, gun.day).astimezone()
-    son = (datetime(gun.year, gun.month, gun.day) + timedelta(days=1)).astimezone()
-    once, govdeler = 10 ** 8, {}
+def kanal_sayfalari():
+    """Kanaldaki mesajlar, en yeni sayfadan geriye doğru; her sayfa eskiden yeniye [(no, zaman, gövde)]."""
+    once = 10 ** 8
     while True:
         istek = urllib.request.Request(f"{KANAL_SAYFASI}{once}", headers={"User-Agent": KIMLIK})
         with urllib.request.urlopen(istek, timeout=30) as yanit:
             sayfa = yanit.read().decode("utf-8", "replace")
-        ilk = None
+        mesajlar = []
         for kart in sayfa.split('class="tgme_widget_message_wrap')[1:]:
-            no = int(re.search(r'data-post="[^"/]+/(\d+)"', kart).group(1))
-            zaman = datetime.fromisoformat(re.search(r'<time datetime="([^"]+)" class="time"', kart).group(1))
-            ilk = ilk or (no, zaman)
             govde = re.search(r'(?s)js-message_text[^>]*>(.*?)</div>', kart)
-            if govde and bas <= zaman < son:
-                govdeler[no] = govde.group(1)
-        if not ilk and once == 10 ** 8:
+            mesajlar.append((int(re.search(r'data-post="[^"/]+/(\d+)"', kart).group(1)),
+                             datetime.fromisoformat(re.search(r'<time datetime="([^"]+)" class="time"', kart).group(1)),
+                             govde.group(1) if govde else ""))
+        if not mesajlar and once == 10 ** 8:
             raise ValueError("kanal sayfası anlaşılamadı")
-        if not ilk or ilk[1] < bas or ilk[0] >= once:
-            break
-        once = ilk[0]
+        if not mesajlar or mesajlar[0][0] >= once:
+            return
+        yield mesajlar
+        once = mesajlar[0][0]
         time.sleep(1)
+
+
+def kanal_urunleri(bas, son):
+    """Bu aralıkta kanalda paylaşılan ürünler; aynı ürün ve aynı markanın fiyatı aynı biçimde inen benzerleri (renkler) bir kez."""
+    bas, son, govdeler = bas.astimezone(), son.astimezone(), {}
+    for mesajlar in kanal_sayfalari():
+        govdeler.update((no, govde) for no, zaman, govde in mesajlar if bas <= zaman < son)
+        if mesajlar[0][1] < bas:
+            break
     tekil, sonuc = {}, {}
     for no in sorted(govdeler):
-        tekil.update((u["url"], u) for u in mesaj_urunleri(govdeler[no]))
+        tekil.update((u["url"], {**u, "mesaj": no}) for u in mesaj_urunleri(govdeler[no]))
     for u in tekil.values():
         sonuc.setdefault((urun_markasi(u), urlsplit(u["url"]).netloc, u["fiyat"], u["oran"]), u)
     return list(sonuc.values())
 
 
+def kanal_gunu(gun):
+    bas = datetime(gun.year, gun.month, gun.day)
+    return kanal_urunleri(bas, bas + timedelta(days=1))
+
+
+def gunun_sirasi(db):
+    """Bugün kanalda paylaşılan son ürünün numarası.
+
+    Bilgisayardan ve GitHub'dan gidenler tek sırada sayılsın diye kanala da bakılır; kanal okunamazsa kendi kaydımız yeter.
+    """
+    simdi = datetime.now()
+    kayit = db.execute("SELECT adet FROM sayac WHERE gun=?", (simdi.date().isoformat(),)).fetchone()
+    son = kayit[0] if kayit else 0
+    try:
+        bas, numarasiz = datetime(simdi.year, simdi.month, simdi.day).astimezone(), 0
+        for mesajlar in kanal_sayfalari():
+            bugun = [govde for _, zaman, govde in mesajlar if zaman >= bas]
+            kanalda = max((n for govde in bugun for n in mesaj_siralari(duz_yazi(govde))), default=0)
+            if kanalda or kayit:
+                return max(son, kanalda)
+            numarasiz += sum(len(mesaj_urunleri(govde)) for govde in bugun)
+            if mesajlar[0][1] < bas:
+                break
+        return numarasiz  # numaralar gün ortasında başladıysa o ana kadar gidenler de sayılır
+    except Exception as hata:
+        yaz(f"Ürün numarası kanaldan okunamadı ({hata})")
+    return son
+
+
+def liste_satirlari(urunler):
+    """Listedeki ürünler; numarası olanın yanındaki "No 55" kanaldaki mesajını açar."""
+    return "".join(
+        f"{no}. <a href=\"{html.escape(u['url'])}\">{html.escape(u['ad'] if len(u['ad']) <= 70 else u['ad'][:69].rstrip() + '…')}</a>\n"
+        + (f"<s>{tl(u['eski'])}</s> → " if u["eski"] else "") + f"<b>{tl(u['fiyat'])}</b> (%{u['oran']})"
+        + (f" · <a href=\"{KANAL_MESAJI}{u['mesaj']}\">No {u['sira']}</a>" if u.get("sira") else "")
+        + (" · ⛔ bitti" if u["bitti"] else "") + "\n" for no, u in enumerate(urunler, 1))
+
+
 def ozet_metni(gun, urunler):
     def bolum(baslik, sira):
         secilen = sorted(urunler, key=sira, reverse=True)[:OZET_ADET]
-        return f"{baslik} {len(secilen)} ürün</b>\n" + "".join(
-            f"{no}. <a href=\"{html.escape(u['url'])}\">{html.escape(u['ad'] if len(u['ad']) <= 70 else u['ad'][:69].rstrip() + '…')}</a>\n"
-            + (f"<s>{tl(u['eski'])}</s> → " if u["eski"] else "") + f"<b>{tl(u['fiyat'])}</b> (%{u['oran']})"
-            + (" · ⛔ bitti" if u["bitti"] else "") + "\n" for no, u in enumerate(secilen, 1))
+        return f"{baslik} {len(secilen)} ürün</b>\n" + liste_satirlari(secilen)
     return (f"🌙 <b>Günün listesi</b> · {gun.day} {AYLAR[gun.month - 1]}\n\n"
             + bolum("🔥 <b>En yüksek indirimli", lambda u: (u["oran"], u["fiyat"])) + "\n"
             + bolum("💎 <b>Fiyatı en yüksek", lambda u: (u["fiyat"], u["oran"]))
@@ -1230,16 +1283,88 @@ def gunluk_ozet(db, gonder):
     db.commit()
 
 
+def saatlik_metni(bas, son, urunler):
+    secilen = sorted(urunler, key=lambda u: (u["oran"], u["fiyat"]), reverse=True)[:SAATLIK_ADET]
+    return (f"🕐 <b>Saatlik liste</b> · {bas:%H:%M}–{son:%H:%M}\n\n"
+            f"🔥 <b>En yüksek indirimli {len(secilen)} ürün</b>"
+            + (f" (toplam {len(urunler)})" if len(urunler) > len(secilen) else "") + "\n" + liste_satirlari(secilen)
+            + "\n#saatlikliste\n\n<i>Paylaşıldıkları andaki fiyatlardır, değişmiş olabilir.</i>")
+
+
+def saatlik_liste(db, gonder):
+    """Saat dolunca bir kez, biten saatte paylaşılanların listesini gönderir. Gönderilemezse sonraki turda yeniden denenir."""
+    son = datetime.now().replace(minute=0, second=0, microsecond=0)
+    onceki, = db.execute("SELECT MAX(bitis) FROM saatlik").fetchone()
+    if onceki and onceki >= son.timestamp():
+        return
+    bas = max(datetime.fromtimestamp(onceki), son - timedelta(hours=SAATLIK_EN_UZUN)) if onceki else son - timedelta(hours=1)
+    try:
+        urunler = [u for u in kanal_urunleri(bas, son) if not u["bitti"]]
+        if len(urunler) < SAATLIK_EN_AZ:
+            yaz(f"Saatlik liste: {bas:%H:%M} sonrasında {len(urunler)} ürün var, sonraki saate kaldı")
+            return
+        gonder(saatlik_metni(bas, son, urunler))
+    except Exception as hata:
+        uyar(f"Saatlik liste gönderilemedi, sonraki turda yeniden denenecek ({hata})")
+        return
+    yaz(f"Saatlik liste: {bas:%H:%M}–{son:%H:%M}, {len(urunler)} üründen seçildi")
+    db.execute("DELETE FROM saatlik")
+    db.execute("INSERT INTO saatlik VALUES (?)", (son.timestamp(),))
+    db.commit()
+
+
+def listeyi_gonder(ayar, db, tur, metin):
+    """Listeyi gönderip kanalın üstüne sabitler; aynı türden önceki listenin sabitlemesi kalkar. Sabitlenemese de liste gitmiştir."""
+    no = telegrama_gonder(ayar, metin)
+    onceki = db.execute("SELECT no FROM sabit WHERE tur=?", (tur,)).fetchone()
+    try:
+        telegram_istegi(ayar, "pinChatMessage", message_id=no, disable_notification=True)
+        db.execute("INSERT OR REPLACE INTO sabit VALUES (?,?)", (tur, no))
+        db.commit()
+        if onceki:
+            telegram_istegi(ayar, "unpinChatMessage", message_id=onceki[0])
+        bildirim = sabitleme_bildirimi(no, duz_yazi(metin).splitlines()[0])
+        if bildirim:
+            telegram_istegi(ayar, "deleteMessage", message_id=bildirim)
+    except Exception as hata:
+        uyar(f"Liste sabitlenirken sorun çıktı ({hata})")
+
+
+def sabitleme_bildirimi(no, baslik):
+    """Telegram'ın sabitlenen her mesaj için kanala yazdığı "… pinned «…»" satırının numarası, bulunamazsa None."""
+    for _ in range(3):
+        time.sleep(2)
+        for n, _, govde in next(kanal_sayfalari()):
+            if n > no and f"pinned «{baslik}" in duz_yazi(govde).replace("\n", " "):
+                return n
+    return None
+
+
 # ---------- Telegram ----------
 
 def tl(fiyat):
     return f"{fiyat:,.2f}".translate(str.maketrans(",.", ".,")).removesuffix(",00") + " TL"
 
 
+def duz_yazi(parca):
+    """Kanal sayfasındaki ya da mesajdaki HTML'in düz yazısı."""
+    return html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br/?>", "\n", parca))).strip()
+
+
+def emoji_sayi(sayi):
+    return "".join(f"{r}\ufe0f\u20e3" for r in str(sayi))
+
+
+def mesaj_siralari(metin):
+    """Mesajın başındaki emoji numaralar: "5️⃣5️⃣ 🔥 …" için [55], "5️⃣6️⃣–6️⃣0️⃣" için [56, 60], numarasızsa []."""
+    bas = re.match(rf"(?:{RAKAM})+(?:–(?:{RAKAM})+)?", metin)
+    return [int(re.sub(r"\D", "", s)) for s in bas.group().split("–")] if bas else []
+
+
 def mesaj_metni(urun, eski, oran):
     etiketler = urun.get("etiket", [])
     return (
-        f"{'🔥' if oran >= ALEV else '📉'} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
+        f"{sira_basligi(urun)}{'🔥' if oran >= ALEV else '📉'} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
         f"<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
         f"💰 {tl(round(eski - urun['fiyat']))} daha ucuz\n"
@@ -1250,35 +1375,47 @@ def mesaj_metni(urun, eski, oran):
     )
 
 
+def sira_basligi(urun):
+    """Ürünün o gün kaçıncı sırada paylaşıldığı: "5️⃣5️⃣ "."""
+    return f"{emoji_sayi(urun['sira'])} " if urun.get("sira") else ""
+
+
 def bitti_metni(urun, eski, son):
     etiket = "".join(f"\n{e}\n" for e in urun.get("etiket", []) if e[0] == "#")
-    return (f"⛔ <b>İndirim bitti</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
+    return (f"{sira_basligi(urun)}⛔ <b>İndirim bitti</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
             f"<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
             f"Fiyatı şimdi <b>{tl(son)}</b>\n<s>{tl(eski)} → {tl(urun['fiyat'])}</s>\n{etiket}")
 
 
-def kampanya_metni(liste, bitti=False):
-    """liste: en yüksek indirimden başlayarak (urun, eski, oran). Renkleri ayrı olan aynı ürün bir kez yazılır.
-
-    İlk ürünler açıkta durur, kalanlar dokununca açılan bölüme yazılır.
-    """
+def tekil_urunler(liste):
+    """Listedeki ürünler {(ad, eski, yeni): (adres, oran)}; renkleri ayrı olan aynı ürün bir kez."""
     urunler = {}
     for urun, eski, oran in liste:
         ad = re.sub(r"\s*\([^()]*\)$", "", urun["ad"]) or urun["ad"]
         urunler.setdefault((ad, eski, urun["fiyat"]), (urun["url"], int(oran)))
+    return urunler
+
+
+def kampanya_metni(liste, bitti=False, sira=None):
+    """liste: en yüksek indirimden başlayarak (urun, eski, oran). sira: ilk ürünün o günkü numarası, yoksa üründen alınır.
+
+    İlk ürünler açıkta durur, kalanlar dokununca açılan bölüme yazılır.
+    """
+    urunler, sira = tekil_urunler(liste), sira or liste[0][0].get("sira")
 
     def baglanti(url, ad, boy):
         kisa = ad if len(ad) <= boy else ad[:boy - 1].rstrip() + "…"
         return f"<a href=\"{html.escape(url)}\">{html.escape(kisa)}</a>"
 
     satirlar = [(f"{no}. {baglanti(url, ad, 60)}\n<s>{tl(eski)}</s> → <b>{tl(yeni)}</b> (%{oran})\n"
-                 if no <= KAMPANYA_LISTE else f"{no}. {baglanti(url, ad, 45)} {tl(yeni)} (%{oran})")
-                for no, ((ad, eski, yeni), (url, oran)) in enumerate(urunler.items(), 1)]
+                 if i < KAMPANYA_LISTE else f"{no}. {baglanti(url, ad, 45)} {tl(yeni)} (%{oran})")
+                for i, (no, ((ad, eski, yeni), (url, oran))) in enumerate(enumerate(urunler.items(), sira or 1))]
     acik, kapali = satirlar[:KAMPANYA_LISTE], satirlar[KAMPANYA_LISTE:]
     en_cok, en_az = int(liste[0][2]), int(liste[-1][2])
     konular = dict.fromkeys(k for urun, *_ in liste for e in urun.get("etiket", []) if e[0] == "#" for k in e.split())
     ad = html.escape(marka(liste[0][0]))
-    return ((f"⛔ <b>Kampanya bitti</b> · {ad}\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n" if bitti else
+    return ((emoji_sayi(sira) + (f"–{emoji_sayi(sira + len(urunler) - 1)}" if len(urunler) > 1 else "") + "\n" if sira else "")
+            + (f"⛔ <b>Kampanya bitti</b> · {ad}\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n" if bitti else
              f"{'🔥' if en_cok >= ALEV else '📉'} <b>{len(urunler)} üründe indirim</b> · {ad}\n")
             + ("" if bitti else f"%{en_az} ile %{en_cok} arası\n\n" if en_az != en_cok else f"Hepsinde %{en_cok}\n\n")
             + "\n".join(acik)
@@ -1294,7 +1431,7 @@ def kampanya_bol(liste):
     while liste:
         adet = len(liste)
         while adet > 1:
-            metin = kampanya_metni(liste[:adet])
+            metin = kampanya_metni(liste[:adet], sira=1000)  # numaralar gönderilirken belli olur, en uzun haline yer ayrılır
             duz = html.unescape(re.sub(r"<[^>]+>", "", metin))
             if len(duz.encode("utf-16-le")) // 2 <= MESAJ_BOYU and len(re.findall(r"<[a-z]|(?<!&)#", metin)) <= MESAJ_BICIMI:
                 break
@@ -1330,6 +1467,23 @@ def mesaj_duzenle(ayar, no, liste, son, bitti):
         liste = [({**urun, "fiyat": son, "etiket": etiketler}, eski, (eski - son) / eski * 100)]
         metin = mesaj_metni(*liste[0])
     telegrama_gonder(ayar, metin, dugmeler(liste, bitti), no)
+
+
+def telegram_istegi(ayar, yontem, **govde):
+    """Yinelenmesi zararsız olan isteği (sabitleme gibi) bağlantı koparsa yeniden dener."""
+    istek = urllib.request.Request(
+        f"https://api.telegram.org/bot{ayar['token']}/{yontem}",
+        data=json.dumps({"chat_id": ayar["kanal"], **govde}).encode(), headers={"Content-Type": "application/json"})
+    for kalan in (2, 1, 0):
+        try:
+            with urllib.request.urlopen(istek, timeout=30) as yanit:
+                return json.loads(yanit.read())["result"]
+        except urllib.error.HTTPError as hata:
+            raise TelegramHatasi(hata.code, f"{yontem}: {hata.read().decode('utf-8', 'replace')[:200]}") from None
+        except OSError:
+            if not kalan:
+                raise
+            time.sleep(2)
 
 
 def telegrama_gonder(ayar, metin, dugme=None, no=None):
@@ -1416,12 +1570,16 @@ def tur(db, kategoriler, gonder, duzenle=None):
     bekleyen = {s for s, in db.execute("SELECT sku FROM bekleyen")}
 
     def gonder_ve_kaydet(*a):
+        liste = a[0] if isinstance(a[0], list) else [a]
+        sira = liste[0][0]["sira"] = gunun_sirasi(db) + 1
+        gun = datetime.now().date().isoformat()
         no = gonder(*a)
-        if no:
-            try:
-                gonderiyi_kaydet(db, no, a[0] if isinstance(a[0], list) else [a], time.time())
-            except Exception as hata:  # mesaj gitti; hata yukarı çıkarsa aynı mesaj yeniden gönderilir
-                yaz(f"Mesaj izlenemeyecek: {hata}")
+        try:
+            db.execute("INSERT OR REPLACE INTO sayac VALUES (?,?)", (gun, sira + len(tekil_urunler(liste)) - 1))
+            if no:
+                gonderiyi_kaydet(db, no, liste, time.time())
+        except Exception as hata:  # mesaj gitti; hata yukarı çıkarsa aynı mesaj yeniden gönderilir
+            yaz(f"Mesaj izlenemeyecek: {hata}")
 
     def elenir(u, eski=None):
         nonlocal elenen
@@ -1568,6 +1726,7 @@ def main():
         db = veritabani(KLASOR / "deneme.db")
         takip_et(db, takip_listesi(), lambda *a: print(takip_metni(*a)))
         print(ozet_metni(datetime.now().date(), kanal_gunu(datetime.now().date())))
+        saatlik_liste(db, print)
         tur(db, kategoriler, lambda *a: print(kampanya_metni(*a) if isinstance(a[0], list) else mesaj_metni(*a)))
         for site in {urlsplit(k[0]).netloc for k in kategoriler}:  # fiyatlar doğru mu, gözle karşılaştırmak için
             for satir in db.execute("SELECT sku, referans, ad FROM urun WHERE url LIKE ? ORDER BY sku LIMIT 4", (f"https://{site}/%",)):
@@ -1587,7 +1746,9 @@ def main():
 
     def gonder(*a): return mesaj_gonder(ayar, *a)
     def duzenle(*a): mesaj_duzenle(ayar, *a)
-    def ozet(): gunluk_ozet(db, lambda metin: telegrama_gonder(ayar, metin))
+    def ozet():
+        saatlik_liste(db, lambda metin: listeyi_gonder(ayar, db, "saat", metin))
+        gunluk_ozet(db, lambda metin: listeyi_gonder(ayar, db, "gün", metin))
     def takip(): return takip_et(db, takip_listesi(), lambda *a: telegrama_gonder(ayar, takip_metni(*a), dugmeler([a])))
 
     db = veritabani(KLASOR / "fiyatlar.db")
