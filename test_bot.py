@@ -775,6 +775,85 @@ class FiyatTesti(unittest.TestCase):
         satirlar = [s for s in (bot.KLASOR / "takip.txt").read_text(encoding="utf-8").splitlines() if s.startswith("https")]
         self.assertEqual(bot.takip_listesi(), satirlar)
 
+    @staticmethod
+    def kanal_karti(no, zaman, govde):
+        return (f'<div class="tgme_widget_message_wrap x"><div data-post="indirimfinder1/{no}"><div class="tgme_widget_message_text js-message_text" dir="auto">'
+                f'{govde}</div><time datetime="{zaman}" class="time">10:00</time></div></div>')
+
+    @staticmethod
+    def kanal_govdesi(metin):
+        """Bizim yazdığımız mesajın kanal sayfasındaki hali."""
+        metin = bot.re.sub(r'(<a href="[^"]+")>', r"""\1 target="_blank" onclick="return confirm('Open this link?\\n\\n'+this.href);">""", metin)
+        return bot.re.sub(r"(?<!&)#(\w+)", r'<a href="?q=%23\1">#\1</a>', metin).replace("\n", "<br/>")
+
+    def kanal_kur(self, kartlar, sayfa_boyu=2):
+        """kartlar: (no, zaman, gövde); sayfa ?before='dan önceki son birkaç mesajı gösterir."""
+        istenen = []
+        def ac(istek, timeout):
+            once = int(istek.full_url.rsplit("=", 1)[1]); istenen.append(once)
+            return io.BytesIO("".join(self.kanal_karti(*k) for k in [k for k in kartlar if k[0] < once][-sayfa_boyu:]).encode())
+        for nesne, ad, yeni in ((bot.urllib.request, "urlopen", ac), (bot.time, "sleep", lambda s: None)):
+            self.addCleanup(setattr, nesne, ad, getattr(nesne, ad)); setattr(nesne, ad, yeni)
+        return istenen
+
+    def test_mesaj_urunleri(self):
+        """Botun yazdığı her mesaj türü kanaldan geri okunabilmeli."""
+        def oku(metin): return [(u["ad"], u["eski"], u["fiyat"], u["oran"], u["bitti"]) for u in bot.mesaj_urunleri(self.kanal_govdesi(metin))]
+        u = {"ad": 'TCL 75" <TV> & Ses', "url": "https://www.trendyol.com/x-p-1", "fiyat": 68999.0, "etiket": ["⭐ 4,7 (36 değerlendirme)", "#televizyon"]}
+        self.assertEqual(oku(bot.mesaj_metni(u, 78017.92, 11.6)), [(u["ad"], 78017.92, 68999.0, 11, False)])
+        self.assertEqual(oku(bot.bitti_metni(u, 78017.92, 78000.0)), [(u["ad"], 78017.92, 68999.0, 11, True)])
+        self.assertEqual(oku("📉 <b>%8 indirim</b> · Trendyol\n\nApple iPhone\n\n<s>162.999 TL</s> → <b>149.650 TL</b>\n🛒 <a href=\"https://www.trendyol.com/x-p-2\">Ürüne git</a>"),
+                         [("Apple iPhone", 162999.0, 149650.0, 8, False)])           # eski biçim: bağlantı en sonda
+        toplu = [({"ad": f"Defacto {i} Çorap", "url": f"https://www.trendyol.com/x-p-{i}", "fiyat": 100.0 + i}, 400.0, (300 - i) / 4) for i in range(14)]
+        sonuc = oku(bot.kampanya_metni(toplu))
+        self.assertEqual((len(sonuc), sonuc[0], sonuc[13]), (14, ("Defacto 0 Çorap", 400.0, 100.0, 75, False), ("Defacto 13 Çorap", None, 113.0, 71, False)))
+        self.assertTrue(oku(bot.kampanya_metni(toplu, True))[0][4])
+        t = {"ad": "Luna", "magaza": "COSA", "url": "https://cosauniform.com/products/l?variant=7", "stok": True, "fiyat": 1900.0, "liste": 0, "secim": [("Beden", "M")]}
+        self.assertEqual(oku(bot.takip_metni(t, True, 2000.0)), [("Luna", 2000.0, 1900.0, 5, False)])
+        for bos in (bot.takip_metni(t, True, None), "karşılama mesajı", "📌 Aradığın kategoriye dokun #tv", bot.ozet_metni(bot.datetime(2026, 12, 23), [
+                {"ad": "A", "url": "https://x.com/1", "eski": 10.0, "fiyat": 5.0, "oran": 50, "bitti": False}])):
+            self.assertEqual(oku(bos), [])
+
+    def test_kanal_gunu(self):
+        def m(ad, no, eski, yeni): return self.kanal_govdesi(bot.mesaj_metni({"ad": ad, "url": f"https://www.trendyol.com/x-p-{no}", "fiyat": yeni}, eski, 1))
+        Y = "2026-12-24T"                                                            # kanal UTC yazar; İstanbul'da gün 21:00'de başlar
+        bas = bot.datetime(2026, 12, 24).astimezone(); utc = lambda **k: (bas + bot.timedelta(**k)).astimezone(bot.timezone.utc).isoformat()
+        istenen = self.kanal_kur([(1, utc(hours=-30), "Kanal"), (2, utc(seconds=-1), m("Dünkü", 1, 100, 50)), (3, utc(), m("İlk", 2, 100, 50)), (5, utc(hours=9), m("Apple iPhone 16 Mavi", 3, 50000, 45000)),
+                                  (6, utc(hours=10), m("Apple iPhone 16 Siyah", 4, 50000, 45000)), (7, utc(hours=11), m("İlk", 2, 100, 40)), (8, utc(hours=24, seconds=-1), m("Son", 5, 100, 90)), (9, utc(hours=24), m("Yarınki", 6, 100, 10))])
+        self.assertEqual([(u["ad"], u["fiyat"]) for u in bot.kanal_gunu(bas.date())], [("İlk", 40.0), ("Apple iPhone 16 Mavi", 45000.0), ("Son", 90.0)])
+        self.assertEqual(istenen, [10 ** 8, 8, 6, 3])
+        self.kanal_kur([])
+        with self.assertRaises(ValueError): bot.kanal_gunu(bas.date())              # sayfa değişmişse gün boş sanılmaz
+
+    def test_ozet_metni(self):
+        def u(ad, fiyat, oran, **k): return {"ad": ad, "url": f"https://x.com/{ad}", "eski": None, "fiyat": fiyat, "oran": oran, "bitti": False, **k}
+        m = bot.ozet_metni(bot.datetime(2026, 8, 3), [u("A&B", 10.0, 70), u("C", 20.0, 70, bitti=True), u("D", 900.0, 5, eski=950.0), u("E", 5.0, 50), u("F", 4.0, 40), u("G", 3.0, 30), u("H" * 90, 800.0, 6)])
+        self.assertTrue(m.startswith("🌙 <b>Günün listesi</b> · 3 Ağustos\n\n🔥 <b>En yüksek indirimli 5 ürün</b>\n"), m)
+        ust, alt = m.split("💎 <b>Fiyatı en yüksek 5 ürün</b>\n")
+        self.assertEqual(bot.re.findall(r">([A-H]\S*?)</a>", ust), ["C", "A&amp;B", "E", "F", "G"])
+        self.assertEqual(bot.re.findall(r">([A-H]\S*?)</a>", alt), ["D", "H" * 69 + "…", "C", "A&amp;B", "E"])
+        self.assertIn("<b>20 TL</b> (%70) · ⛔ bitti\n", ust); self.assertIn("<s>950 TL</s> → <b>900 TL</b> (%5)\n", alt)
+
+    def test_gunluk_ozet(self):
+        simdi = [bot.datetime(2026, 12, 24, 21, 30)]
+        class Saat(bot.datetime):
+            @classmethod
+            def now(cls, tz=None): return simdi[0]
+        gunler = []; urun = {"ad": "A", "url": "https://x.com/1", "eski": 10.0, "fiyat": 5.0, "oran": 50, "bitti": False}; sonuc = [urun]
+        def gun(g): gunler.append(g.isoformat()); return sonuc
+        for ad, yeni in (("datetime", Saat), ("kanal_gunu", gun)):
+            self.addCleanup(setattr, bot, ad, getattr(bot, ad)); setattr(bot, ad, yeni)
+        giden = []
+        def don(gonder=giden.append): bot.gunluk_ozet(self.db, gonder)
+        don(); self.assertEqual((giden, gunler), ([], []))                           # ilk kurulumda dünün listesi gitmez
+        simdi[0] = bot.datetime(2026, 12, 24, 23, 59); don(); self.assertEqual(giden, [])
+        simdi[0] = bot.datetime(2026, 12, 25, 0, 0, 40)
+        def patla(m): raise RuntimeError("Telegram kapalı")
+        don(patla); don(); don()
+        self.assertEqual((len(giden), gunler), (1, ["2026-12-24"] * 2)); self.assertIn("24 Aralık", giden[0])
+        sonuc.clear(); simdi[0] = bot.datetime(2026, 12, 26, 0, 1); don(); don()     # ürün paylaşılmayan gün
+        self.assertEqual((len(giden), gunler[2:]), (1, ["2026-12-25"]))
+
     def test_biten_kampanya(self):
         don = self.bitis_kur(10)
         don({i: 1500 for i in range(10)}); self.assertEqual([len(a[0]) for a in self.giden], [10])
