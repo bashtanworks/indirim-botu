@@ -702,6 +702,10 @@ class FiyatTesti(unittest.TestCase):
                                ("Defacto Erkek 5'li Patik Çorap", "Defacto Erkek 5'li Soket Çorap", False),
                                ("Philips Airfryer XXL 7.3 L HD9880", "Philips 5000 Serisi Buharlı Ütü DST5030", False)):
             with self.subTest(a=a, b=b): self.assertEqual(bot.benzer(a, b), beklenen)
+        db = bot.veritabani(":memory:"); self.addCleanup(db.close)
+        def u(ad): return {"sku": ad, "ad": ad, "url": "https://www.trendyol.com/x-p-1", "fiyat": 6490.0}
+        bot.gonderiyi_kaydet(db, 58, [(u(T[0]), 6890.0, 5.8)], 1e9)
+        self.assertEqual([bot.eleme_nedeni(db, u(T[1]), 1e9, eski) for eski in (6890.0, 7500.0, None)], ["benzeri az önce gitti", None, None])
         don = self.bitis_kur(4); asil = bot.kategoriyi_cek
         bot.kategoriyi_cek = lambda url: {s: {**x, "ad": ([T[0]] + T)[int(s)]} for s, x in asil(url).items()}
         don({i: 1600 for i in range(3)}); don({3: 1600}); don()
