@@ -4,6 +4,7 @@
 # Bot her kategorinin sonraki sayfalarına da saatte bir bakar: Trendyol ve MediaMarkt ilk 3, Koton ilk 5 sayfa.
 # sayfa=8 yazılırsa daha arkadaki sayfalara da 3 saatte bir bakar (çok değerlendirilen ürünler kaçmasın).
 # dakika= yazılan kategorilerin arka sayfaları daha seyrek okunur: ilk 3 sayfa iki katı, sonrası dört katı sürede.
+# dakika=180 sayfa=1 yazılanlar az ürünlü ya da şimdiye dek indirim çıkmamış sayfalar (H&M gibi); yer açmak için seyrek okunur.
 # Depo gizli yapılırsa bir tur 1 dakikayı aşmamalı, yoksa ücretsiz kota yetmez; listeyi kısalt.
 
 https://www.trendyol.com/iphone-ios-cep-telefonlari-x-c164462 indirim=3 sayfa=8
@@ -62,27 +63,27 @@ https://www.trendyol.com/defacto-erkek-sapka-x-b37-g2-c1181 dakika=60 sayfa=4
 https://www.trendyol.com/defacto-erkek-bere-x-b37-g2-c1015 dakika=60 sayfa=4
 https://www.trendyol.com/defacto-erkek-corap-x-b37-g2-c1038 dakika=60 sayfa=8
 https://www.trendyol.com/defacto-erkek-t-shirt-x-b37-g2-c73 dakika=60 sayfa=8
-https://www.trendyol.com/h-m-erkek-sweatshirt-x-b166933-g2-c1179 dakika=60 sayfa=8
+https://www.trendyol.com/h-m-erkek-sweatshirt-x-b166933-g2-c1179 dakika=180 sayfa=1
 # Trendyol bu sayfayı 403 ile reddediyor: https://www.trendyol.com/h-m-erkek-mont-x-b166933-g2-c118 dakika=60
-https://www.trendyol.com/h-m-erkek-pantolon-x-b166933-g2-c70 dakika=60 sayfa=8
-https://www.trendyol.com/h-m-erkek-kazak-x-b166933-g2-c1092 dakika=60 sayfa=2
-https://www.trendyol.com/h-m-erkek-sapka-x-b166933-g2-c1181 dakika=60 sayfa=2
-https://www.trendyol.com/h-m-erkek-bere-x-b166933-g2-c1015 dakika=60 sayfa=2
-https://www.trendyol.com/h-m-erkek-corap-x-b166933-g2-c1038 dakika=60 sayfa=4
-https://www.trendyol.com/h-m-erkek-t-shirt-x-b166933-g2-c73 dakika=60 sayfa=8
+https://www.trendyol.com/h-m-erkek-pantolon-x-b166933-g2-c70 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-kazak-x-b166933-g2-c1092 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-sapka-x-b166933-g2-c1181 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-bere-x-b166933-g2-c1015 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-corap-x-b166933-g2-c1038 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-t-shirt-x-b166933-g2-c73 dakika=180 sayfa=1
 https://www.trendyol.com/bershka-erkek-sweatshirt-x-b486-g2-c1179 dakika=60 sayfa=4
 https://www.trendyol.com/bershka-erkek-mont-x-b486-g2-c118 dakika=60 sayfa=2
 https://www.trendyol.com/bershka-erkek-pantolon-x-b486-g2-c70 dakika=60 sayfa=4
 https://www.trendyol.com/bershka-erkek-kazak-x-b486-g2-c1092 dakika=60 sayfa=2
 https://www.trendyol.com/bershka-erkek-sapka-x-b486-g2-c1181 dakika=60 sayfa=2
 # Trendyol bu sayfayı 403 ile reddediyor: https://www.trendyol.com/bershka-erkek-bere-x-b486-g2-c1015 dakika=60
-https://www.trendyol.com/bershka-erkek-corap-x-b486-g2-c1038 dakika=60 sayfa=2
+https://www.trendyol.com/bershka-erkek-corap-x-b486-g2-c1038 dakika=180 sayfa=1
 https://www.trendyol.com/bershka-erkek-t-shirt-x-b486-g2-c73 dakika=60 sayfa=8
 https://www.trendyol.com/pull-bear-erkek-sweatshirt-x-b592-g2-c1179 dakika=60 sayfa=8
 https://www.trendyol.com/pull-bear-erkek-mont-x-b592-g2-c118 dakika=60 sayfa=2
 https://www.trendyol.com/pull-bear-erkek-pantolon-x-b592-g2-c70 dakika=60 sayfa=4
 https://www.trendyol.com/pull-bear-erkek-kazak-x-b592-g2-c1092 dakika=60 sayfa=2
-https://www.trendyol.com/pull-bear-erkek-sapka-x-b592-g2-c1181 dakika=60 sayfa=2
+https://www.trendyol.com/pull-bear-erkek-sapka-x-b592-g2-c1181 dakika=180 sayfa=1
 # Trendyol bu sayfayı 403 ile reddediyor: https://www.trendyol.com/pull-bear-erkek-bere-x-b592-g2-c1015 dakika=60
 https://www.trendyol.com/pull-bear-erkek-corap-x-b592-g2-c1038 dakika=60 sayfa=2
 https://www.trendyol.com/pull-bear-erkek-t-shirt-x-b592-g2-c73 dakika=60 sayfa=8
@@ -176,36 +177,36 @@ https://www.trendyol.com/defacto-erkek-boxer-x-b37-g2-c61 dakika=60 sayfa=3
 https://www.trendyol.com/defacto-erkek-kemer-x-b37-g2-c1093 dakika=60 sayfa=3
 https://www.trendyol.com/defacto-erkek-canta-x-b37-g2-c117 dakika=60 sayfa=3
 https://www.trendyol.com/defacto-erkek-cuzdan-x-b37-g2-c1032 dakika=60 sayfa=3
-https://www.trendyol.com/defacto-erkek-bileklik-x-b37-g2-c101 dakika=60 sayfa=1
+https://www.trendyol.com/defacto-erkek-bileklik-x-b37-g2-c101 dakika=180 sayfa=1
 
 # H&M (Trendyol)
-https://www.trendyol.com/h-m-erkek-gomlek-x-b166933-g2-c75 dakika=60 sayfa=3
-https://www.trendyol.com/h-m-erkek-ceket-x-b166933-g2-c1030 dakika=60 sayfa=3
-https://www.trendyol.com/h-m-erkek-jean-x-b166933-g2-c120 dakika=60 sayfa=3
-https://www.trendyol.com/h-m-erkek-hirka-x-b166933-g2-c1066 dakika=60 sayfa=1
-https://www.trendyol.com/h-m-erkek-yelek-x-b166933-g2-c1207 dakika=60 sayfa=1
-https://www.trendyol.com/h-m-erkek-esofman-x-b166933-g2-c1049 dakika=60 sayfa=3
-https://www.trendyol.com/h-m-erkek-sort-x-b166933-g2-c119 dakika=60 sayfa=3
-https://www.trendyol.com/h-m-erkek-boxer-x-b166933-g2-c61 dakika=60 sayfa=3
-https://www.trendyol.com/h-m-erkek-kemer-x-b166933-g2-c1093 dakika=60 sayfa=1
-https://www.trendyol.com/h-m-erkek-canta-x-b166933-g2-c117 dakika=60 sayfa=1
+https://www.trendyol.com/h-m-erkek-gomlek-x-b166933-g2-c75 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-ceket-x-b166933-g2-c1030 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-jean-x-b166933-g2-c120 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-hirka-x-b166933-g2-c1066 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-yelek-x-b166933-g2-c1207 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-esofman-x-b166933-g2-c1049 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-sort-x-b166933-g2-c119 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-boxer-x-b166933-g2-c61 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-kemer-x-b166933-g2-c1093 dakika=180 sayfa=1
+https://www.trendyol.com/h-m-erkek-canta-x-b166933-g2-c117 dakika=180 sayfa=1
 
 # Bershka (Trendyol)
 https://www.trendyol.com/bershka-erkek-gomlek-x-b486-g2-c75 dakika=60 sayfa=3
 https://www.trendyol.com/bershka-erkek-ceket-x-b486-g2-c1030 dakika=60 sayfa=3
 https://www.trendyol.com/bershka-erkek-jean-x-b486-g2-c120 dakika=60 sayfa=3
 https://www.trendyol.com/bershka-erkek-hirka-x-b486-g2-c1066 dakika=60 sayfa=1
-https://www.trendyol.com/bershka-erkek-esofman-x-b486-g2-c1049 dakika=60 sayfa=1
+https://www.trendyol.com/bershka-erkek-esofman-x-b486-g2-c1049 dakika=180 sayfa=1
 https://www.trendyol.com/bershka-erkek-sort-x-b486-g2-c119 dakika=60 sayfa=3
 https://www.trendyol.com/bershka-erkek-kemer-x-b486-g2-c1093 dakika=60 sayfa=1
-https://www.trendyol.com/bershka-erkek-canta-x-b486-g2-c117 dakika=60 sayfa=1
+https://www.trendyol.com/bershka-erkek-canta-x-b486-g2-c117 dakika=180 sayfa=1
 
 # Pull&Bear (Trendyol)
 https://www.trendyol.com/pull-bear-erkek-gomlek-x-b592-g2-c75 dakika=60 sayfa=3
 https://www.trendyol.com/pull-bear-erkek-ceket-x-b592-g2-c1030 dakika=60 sayfa=3
 https://www.trendyol.com/pull-bear-erkek-jean-x-b592-g2-c120 dakika=60 sayfa=3
-https://www.trendyol.com/pull-bear-erkek-hirka-x-b592-g2-c1066 dakika=60 sayfa=1
-https://www.trendyol.com/pull-bear-erkek-yelek-x-b592-g2-c1207 dakika=60 sayfa=1
+https://www.trendyol.com/pull-bear-erkek-hirka-x-b592-g2-c1066 dakika=180 sayfa=1
+https://www.trendyol.com/pull-bear-erkek-yelek-x-b592-g2-c1207 dakika=180 sayfa=1
 https://www.trendyol.com/pull-bear-erkek-esofman-x-b592-g2-c1049 dakika=60 sayfa=1
 https://www.trendyol.com/pull-bear-erkek-sort-x-b592-g2-c119 dakika=60 sayfa=3
 https://www.trendyol.com/pull-bear-erkek-boxer-x-b592-g2-c61 dakika=60 sayfa=3
@@ -236,3 +237,36 @@ https://www.mavi.com/erkek/kemer/c/2
 https://www.mavi.com/erkek/canta/c/2
 https://www.mavi.com/erkek/cuzdan/c/2
 https://www.mavi.com/erkek/aksesuar/bileklik/c/2
+
+# Erkek ayakkabı
+https://www.trendyol.com/erkek-ayakkabi-x-g2-c114 dakika=30 sayfa=8
+https://www.trendyol.com/adidas-erkek-ayakkabi-x-b33-g2-c114 dakika=30 sayfa=8
+https://www.trendyol.com/nike-erkek-ayakkabi-x-b44-g2-c114 dakika=30 sayfa=8
+https://www.trendyol.com/puma-erkek-ayakkabi-x-b160-g2-c114 dakika=30 sayfa=8
+https://www.trendyol.com/slazenger-erkek-ayakkabi-x-b310-g2-c114 dakika=30 sayfa=8
+https://www.trendyol.com/new-balance-erkek-ayakkabi-x-b128-g2-c114 dakika=30 sayfa=8
+https://www.trendyol.com/erkek-sneaker-x-g2-c1172 dakika=30 sayfa=3
+https://www.trendyol.com/erkek-bot-x-g2-c1025 dakika=30 sayfa=3
+https://www.trendyol.com/erkek-gunluk-ayakkabi-x-g2-c1352 dakika=30 sayfa=3
+
+# Erkek bakım ve aksesuar
+https://www.trendyol.com/erkek-saat-x-g2-c34 dakika=30
+https://www.trendyol.com/erkek-parfum-x-g2-c86 dakika=30
+https://www.trendyol.com/tiras-makinesi-x-c102377 dakika=30
+
+# Ev ve elektronik
+https://www.trendyol.com/isiticilar-x-c104083 dakika=30
+https://www.trendyol.com/utu-x-c1201 dakika=30
+https://www.trendyol.com/buzdolabi-x-c103623 dakika=30
+https://www.trendyol.com/monitor-x-c103668 dakika=30
+https://www.trendyol.com/akilli-bileklik-x-c103111 dakika=30
+
+# Koton'un Trendyol'daki ürünleri (kendi sitesi yukarıda ayrıca okunuyor)
+https://www.trendyol.com/koton-erkek-sweatshirt-x-b38-g2-c1179 dakika=60 sayfa=5
+https://www.trendyol.com/koton-erkek-mont-x-b38-g2-c118 dakika=60 sayfa=5
+https://www.trendyol.com/koton-erkek-pantolon-x-b38-g2-c70 dakika=60 sayfa=5
+https://www.trendyol.com/koton-erkek-kazak-x-b38-g2-c1092 dakika=60 sayfa=5
+https://www.trendyol.com/koton-erkek-t-shirt-x-b38-g2-c73 dakika=60 sayfa=5
+https://www.trendyol.com/koton-erkek-gomlek-x-b38-g2-c75 dakika=60 sayfa=5
+https://www.trendyol.com/koton-erkek-jean-x-b38-g2-c120 dakika=60 sayfa=5
+https://www.trendyol.com/koton-erkek-ceket-x-b38-g2-c1030 dakika=60 sayfa=5

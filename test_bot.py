@@ -164,9 +164,8 @@ class FiyatTesti(unittest.TestCase):
                 self.db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (x[0], simdi))
                 site = bot.urlsplit(x[0]).netloc
                 sayi[site] = sayi.get(site, 0) + 1
-            # GitHub'da ölçülen: 30 sayfalık tur, kurulumla birlikte 5 dakika (sayfa başına 10 sn).
-            # 10 dakikalık aralığa en az 2 dakika payla sığmalı.
-            self.assertLessEqual(max(sayi.values()) * (bot.SAYFA_ARASI + 2), 480)
+            # Sayfa yükleme süresi (GitHub'da 1-2 sn) araya sayılır; 10 dakikalık aralığa en az 2 dakika payla sığmalı.
+            self.assertLessEqual(max(sayi.values()) * (bot.SAYFA_ARASI + 0.5), 480)
             simdi += 600
         self.assertEqual(set(okundu), {x[0] for x in k})
         self.assertTrue(all(len(okundu[x[0]]) == 36 for x in k if x[3] == 0))
@@ -323,7 +322,7 @@ class FiyatTesti(unittest.TestCase):
         fiyat[21], fiyat[22] = 100, 40
         self.assertEqual(don(), [])
         g = don(dakika=45)                                       # beklerken biten indirim gitmez
-        self.assertEqual([(u["fiyat"], e, u["etiket"]) for u, e, _ in g], [(40, 100, ["e22"]), (50, 100, ["e20"])])
+        self.assertEqual([(u["fiyat"], e, u["etiket"]) for u, e, _ in g], [(40, 100, ["e22", "#erkekgiyim #koton"]), (50, 100, ["e20", "#erkekgiyim #koton"])])
         fiyat[21] = 50
         self.assertEqual(len(don()), 1)                          # yeniden inince haber verilir
 
@@ -366,6 +365,37 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual({bot.marka(u(a, 1, 1)) for a in ("SİNBO Kettle",)}, {"Sinbo · Trendyol"})
         uzun = bot.kampanya_metni([(u("Ç" * 300, 9e5, i), 1e6 + i, 10.0) for i in range(50)])
         self.assertLess(len(bot.re.sub("<[^>]+>", "", uzun)), 4096)   # Telegram sınırı
+
+    def test_istek_arasi(self):
+        """Yükleme süresinin en çok 2 saniyesi araya sayılır: yavaşlayan siteye daha sık gidilmez."""
+        for yukleme, beklenen in ((1, 8), (2, 8), (6, 12)):
+            with self.subTest(yukleme=yukleme):
+                self.db.close(); self.db = bot.veritabani(":memory:"); saat, istek = [1e9], []
+                def cek(url): istek.append(saat[0]); saat[0] += yukleme; return {}
+                def bekle(s): saat[0] += s
+                for n, ad, yeni in ((bot, "kategoriyi_cek", cek), (bot.time, "time", lambda: saat[0]), (bot.time, "sleep", bekle)):
+                    self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
+                bot.tur(self.db, [(f"https://www.trendyol.com/a-x-c{i}", 10, 0, 0) for i in range(4)], None)
+                self.assertEqual([b - a for a, b in zip(istek, istek[1:])], [beklenen] * 3)
+
+    def test_konu_etiketi(self):
+        t = "https://www.trendyol.com/"
+        def e(adres, ad): return bot.konu_etiketi(adres, {"ad": ad, "url": t + "x-p-1"})
+        self.assertEqual(e(t + "iphone-ios-cep-telefonlari-x-c164462", "Apple iPhone 17"), "#telefon #apple")
+        self.assertEqual(e(t + "nike-erkek-ayakkabi-x-b44-g2-c114", "Nike Air"), "#ayakkabı #nike")
+        self.assertEqual(e(t + "new-balance-erkek-ayakkabi-x-b128-g2-c114", "New Balance 530"), "#ayakkabı #newbalance")
+        self.assertEqual(e(t + "pull-bear-erkek-mont-x-b592-g2-c118", "Pull & Bear Mont"), "#erkekgiyim #pullbear")
+        self.assertEqual(e(t + "su-isitici-kettle-x-c101508", "Arzum Kettle"), "#mutfak")
+        genel = t + "elektrikli-ev-aletleri-x-c1104"  # karışık sayfada ürün adına bakılır
+        self.assertEqual([e(genel, a) for a in ("Fakir Dikey SÜPÜRGE", "Sinbo SU ISITICISI", "Kumtel Isıtıcı", "Vestel Vantilatör")],
+                         ["#süpürge", "#mutfak", "#ısıtıcı", "#evaletleri"])
+        belirsiz = [x[0] for x in bot.kategorileri_oku(10) if "#evaletleri" in e(bot.sayfa_adresi(x[0], 1), "?")
+                    and not bot.re.search(bot.GENEL_SAYFA, bot.sayfa_adresi(x[0], 1).rstrip("/"))]
+        self.assertEqual(belirsiz, [])  # listeye eklenen her kategorinin etiketi olmalı
+        u = {"ad": "Nike Air", "url": t + "x-p-1", "fiyat": 80, "etiket": ["⭐ 4,5", "#ayakkabı #nike", "🧺 5 kişi"]}
+        self.assertIn("⭐ 4,5\n🧺 5 kişi\n\n#ayakkabı #nike\n\n<i>Fiyat", bot.mesaj_metni(u, 100, 20))
+        v = {**u, "etiket": ["#erkekgiyim #nike"], "ad": "Nike Mont"}
+        self.assertIn("\n#ayakkabı #nike #erkekgiyim\n", bot.kampanya_metni([(u, 100, 20.0), (v, 100, 20.0)]))
 
     def test_dugme(self):
         """Düğme reddedilirse mesaj düğmesiz yeniden gönderilir."""

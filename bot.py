@@ -41,7 +41,8 @@ IZINLI_SORGU = {("www.koton.com", "attributes_filterable_gender=Erkek"),
 ARKA_SAYFA_DAKIKA = 60   # 2. ve sonraki sayfaların en sık okunma aralığı (dakika= varsa onun en az iki katı)
 EK_SAYFA_DAKIKA = 180    # sayfa=8 ile istenen daha arkadaki sayfalar (dakika= varsa onun en az dört katı)
 YENI_SAYFA_GECIKMESI = 1.5  # hiç okunmamış sayfa, süresini bu kadar aşmış sayılarak sıraya girer
-SITE_SAYFA_SINIRI = 48   # bir turda aynı siteden en çok bu kadar sayfa okunur
+SITE_SAYFA_SINIRI = 56   # bir turda aynı siteden en çok bu kadar sayfa okunur
+YUKLEME_PAYI = 2         # sayfanın yüklenme süresinin en çok bu kadar saniyesi SAYFA_ARASI'na sayılır
 ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
@@ -50,7 +51,25 @@ KAMPANYA_LISTE = 10      # toplu mesajda gösterilen ürün; kalanların yalnız
 KAMPANYA_ARA = 3600      # aynı markanın iki toplu mesajı arasındaki en kısa süre (saniye)
 KAMPANYA_ESIGI = 10      # indirim sınırı bundan düşük kategoriler (telefon, tablet, laptop) toplanmaz, hemen gider
 ALEV = 30                # yüzde kaç ve üstü indirim 🔥 ile gösterilir
-MARKALAR = {"defacto": "DeFacto", "h&m": "H&M", "pull": "Pull&Bear"}  # ürün adının ilk sözcüğü: marka
+MARKALAR = {  # ürün adının ilk sözcüğü: marka
+    "defacto": "DeFacto", "h&m": "H&M", "pull": "Pull&Bear", "bershka": "Bershka", "koton": "Koton",
+    "adidas": "adidas", "nike": "Nike", "puma": "Puma", "slazenger": "Slazenger", "new": "New Balance",
+    "apple": "Apple", "samsung": "Samsung", "xiaomi": "Xiaomi",
+}
+# Mesajın altındaki #etiket: kategori adresinde geçen ilk kalıbınki yazılır.
+KONULAR = (
+    (r"supurge", "süpürge"), (r"ayakkabi|sneaker|erkek-bot-", "ayakkabı"), (r"parfum", "parfüm"),
+    (r"akilli-(saat|bileklik)", "akıllısaat"), (r"erkek-saat-", "saat"),
+    (r"-g2-|koton\.com|mavi\.com|ltbjeans\.com", "erkekgiyim"),
+    (r"tablet", "tablet"), (r"iphone|cep-telefon|galaxy-s", "telefon"), (r"laptop", "laptop"), (r"monitor", "monitör"),
+    (r"televizyon|led-tv|qled|oled", "televizyon"), (r"kulaklik", "kulaklık"), (r"tiras|epila|(^|-)sac-", "kişiselbakım"),
+    (r"beyaz-esya|buzdolabi|camasir|bulasik|kurutma-makinesi|dondurucu|ankastre", "beyazeşya"),
+    (r"kahve", "mutfak kahve"),
+    (r"mutfak|kettle|su-isitici|cay-makinesi|blender|mikser|tost|fritoz|airfryer|rondo|dograyici|robotu|kiyma|sikacagi"
+     r"|firin|mikrodalga|izgara|ekmek|waffle|pisiric|yogurt|misir|yumurta|dondurma|vakum|caydanlik|tencere|tava-", "mutfak"),
+    (r"isitici", "ısıtıcı"), (r"(^|-|/)utu", "ütü"),
+)
+GENEL_SAYFA = r"elektrikli-ev-aletleri(-x-c1104)?/?$|ev-aletleri-yasam"  # karışık sayfada etikete ürün adı karar verir
 GITHUB_DEPO = "bashtanworks/indirim-botu"
 GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com", "www.n11.com",
                    "www.mavi.com", "www.ltbjeans.com"}  # son ikisi yurt dışından geleni yabancı sitesine yollar
@@ -475,6 +494,22 @@ def marka(urun):
     return f"{ad} · {site}"
 
 
+def konu_etiketi(adres, urun):
+    """Mesajın altına yazılacak etiketler: "#telefon #apple"."""
+    aranan, konu = adres, "evaletleri"
+    if re.search(GENEL_SAYFA, adres):
+        ad = urun["ad"].replace("İ", "i").replace("I", "ı").lower().translate(str.maketrans("çğıöşü", "cgiosu"))
+        aranan = re.sub(r"[^a-z0-9]+", "-", ad) + "-"
+    for kalip, k in KONULAR:
+        if re.search(kalip, aranan):
+            konu = k
+            break
+    ad = marka(urun).split(" · ")[0]
+    if ad in (*MARKALAR.values(), "Mavi", "LTB"):
+        konu += " " + re.sub(r"\W", "", ad).lower()
+    return " ".join(f"#{k}" for k in konu.split())
+
+
 def indirimli(db, sku, urun, en_az_indirim, en_az_fiyat):
     """fiyati_isle bu ürün için mesaj gönderir mi? Kayıtları değiştirmez."""
     satir = db.execute("SELECT referans FROM urun WHERE sku=?", (sku,)).fetchone()
@@ -544,12 +579,14 @@ def tl(fiyat):
 
 
 def mesaj_metni(urun, eski, oran):
+    etiketler = urun.get("etiket", [])
     return (
         f"{'🔥' if oran >= ALEV else '📉'} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
         f"<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
         + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
-        + "".join(f"{html.escape(e)}\n" for e in urun.get("etiket", [])) +
+        + "".join(f"{html.escape(e)}\n" for e in etiketler if e[0] != "#")
+        + "".join(f"\n{e}\n" for e in etiketler if e[0] == "#") +
         f"\n<i>Fiyat {datetime.now():%H:%M} itibarıyladır, değişebilir.</i>"
     )
 
@@ -567,10 +604,12 @@ def kampanya_metni(liste):
             satirlar.append(f"{len(satirlar) + 1}. <a href=\"{html.escape(urun['url'])}\">{html.escape(kisa)}</a>\n"
                             f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b> (%{int(oran)})\n")
     en_cok, en_az = int(liste[0][2]), int(liste[-1][2])
+    konular = dict.fromkeys(k for urun, *_ in liste for e in urun.get("etiket", []) if e[0] == "#" for k in e.split())
     return (f"{'🔥' if en_cok >= ALEV else '📉'} <b>{len(liste)} üründe indirim</b> · {html.escape(marka(liste[0][0]))}\n"
             + (f"%{en_az} ile %{en_cok} arası\n\n" if en_az != en_cok else f"Hepsinde %{en_cok}\n\n")
             + "\n".join(satirlar)
             + (f"\n➕ {len(liste) - len(satirlar)} ürün daha indirimde\n" if len(liste) > len(satirlar) else "")
+            + (f"\n{' '.join(konular)}\n" if konular else "")
             + "\n<i>Fiyatlar değişebilir.</i>")
 
 
@@ -675,6 +714,7 @@ def tur(db, kategoriler, gonder):
         no = sayfa_no(url)
         ad = f"{SITELER[site][0]} {urlsplit(url).path.strip('/')}" + (f" sayfa {no}" if no > 1 else "")
         denenen += 1
+        baslangic = time.time()
         try:
             urunler = kategoriyi_cek(url)
         except SiteEngeli as hata:
@@ -690,7 +730,7 @@ def tur(db, kategoriler, gonder):
             uyar(f"{ad}: okunamadı ({hata})")
             continue
         finally:
-            son_istek[site] = time.time()
+            son_istek[site] = max(baslangic, time.time() - YUKLEME_PAYI)
         db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (url, time.time()))
         db.execute("INSERT OR REPLACE INTO sayfa VALUES (?,?)", (url, len(urunler)))
         if urunler:
@@ -713,6 +753,7 @@ def tur(db, kategoriler, gonder):
                 bekleyeni_guncelle(db, sku, urun["fiyat"])
 
             def isle(u, eski, oran):
+                u["etiket"] = u.get("etiket", []) + [konu_etiketi(sayfa_adresi(url, 1), u)]
                 if toplanir and marka(u) in toplu:
                     beklet(db, sku, u, eski, en_az_indirim)
                 else:
