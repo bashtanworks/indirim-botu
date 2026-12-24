@@ -66,6 +66,9 @@ MESAJ_BOYU = 3900        # Telegram'ın sınırı 4096 karakter ve 100 biçim (b
 MESAJ_BICIMI = 90        # sığmayan ürünler ikinci bir toplu mesajla gider
 KAMPANYA_ARA = 3600      # aynı markanın iki toplu mesajı arasındaki en kısa süre (saniye)
 KAMPANYA_ESIGI = 10      # indirim sınırı bundan düşük kategoriler (telefon, tablet, laptop) toplanmaz, hemen gider
+EN_AZ_PUAN = 3.5         # puanı bunun altındaki ürün, değerlendirme sayısı aşağıdaki aralıktaysa gönderilmez;
+DUSUK_PUAN_ARALIGI = range(10, 100)  # daha azı puanı belirlemeye yetmez, 100 ve üstü yine gönderilir
+YINELEME = 86400         # aynı mağazada aynı ad ve fiyat bu kadar saniye içinde ikinci kez gönderilmez
 ALEV = 30                # yüzde kaç ve üstü indirim 🔥 ile gösterilir
 MARKALAR = {  # ürün adının ilk sözcüğü: marka
     "defacto": "DeFacto", "h&m": "H&M", "pull": "Pull&Bear", "bershka": "Bershka", "koton": "Koton",
@@ -910,6 +913,23 @@ def bekleyenleri_gonder(db, simdi, tekler, tek_gonder, toplu_gonder):
     return mesaj, urun_sayisi, hatali
 
 
+def eleme_nedeni(db, urun, simdi):
+    """Kanala yazılmaması gereken ürünün nedeni, yoksa None."""
+    if urun["ad"].startswith("Genel Markalar "):
+        return "markasız ürün"
+    for e in urun.get("etiket", []):
+        puan = re.match(r"⭐ ([\d,]+) \(([\d.]+) değerlendirme", e)
+        if (puan and float(puan.group(1).replace(",", ".")) < EN_AZ_PUAN
+                and int(puan.group(2).replace(".", "")) in DUSUK_PUAN_ARALIGI):
+            return "düşük puan"
+    kimlik = (urun["ad"], urun["fiyat"], urlsplit(urun["url"]).netloc)
+    for liste, in db.execute("SELECT liste FROM gonderi WHERE zaman > ? AND bitti != 1"
+                             " AND no IN (SELECT no FROM gonderi_urun WHERE yeni=?)", (simdi - YINELEME, urun["fiyat"])):
+        if any((u["ad"], u["fiyat"], urlsplit(u["url"]).netloc) == kimlik for u, *_ in json.loads(liste)):
+            return "aynı ürün az önce gitti"  # mağazada aynı ürünün birkaç ilanı olabiliyor
+    return None
+
+
 # ---------- biten indirimler ----------
 
 def gonderiyi_kaydet(db, no, liste, simdi):
@@ -1127,7 +1147,7 @@ def sirasi_gelenler(db, kategoriler, simdi):
 def tur(db, kategoriler, gonder, duzenle=None):
     """(denenen sayfa, okunan ürün, gönderilemeyen mesaj) döndürür."""
     gorulen, denenen, gonderilen, gonderilemeyen, son_istek = set(), 0, 0, 0, {}
-    ertelenen, sahte, marka_sayisi, tekler = 0, 0, Counter(), Counter()
+    ertelenen, sahte, elenen, marka_sayisi, tekler = 0, 0, 0, Counter(), Counter()
     # Az önce toplu mesajı giden markanın yeni indirimleri de toplanır, en çok KAMPANYA_ARA kadar bekler.
     toplu = {m for m, in db.execute("SELECT marka FROM kampanya WHERE zaman > ?", (time.time() - KAMPANYA_ARA,))}
     bekleyen = {s for s, in db.execute("SELECT sku FROM bekleyen")}
@@ -1200,6 +1220,12 @@ def tur(db, kategoriler, gonder, duzenle=None):
                 bekleyeni_guncelle(db, sku, urun["fiyat"])
 
             def isle(u, eski, oran):
+                nonlocal elenen
+                neden = eleme_nedeni(db, u, time.time())
+                if neden:
+                    yaz(f"Elendi ({neden}): {u['ad'][:60]}, {tl(u['fiyat'])}")
+                    elenen += 1
+                    return
                 u["sku"] = sku
                 gecmisi_ekle(db, sku, u, time.time())
                 u["etiket"] = u.get("etiket", []) + [konu_etiketi(sayfa_adresi(url, 1), u)]
@@ -1227,6 +1253,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
         + (f", {kampanya} toplu mesajda {toplanan} indirim" if kampanya else "")
         + (f", {ertelenen} indirim sonraki tura kaldı" if ertelenen else "")
         + (f", {sahte} sahte indirim elendi" if sahte else "")
+        + (f", {elenen} ürün puanı düşük ya da tekrar olduğu için elendi" if elenen else "")
         + (f", {biten} eski mesajın durumu güncellendi" if biten else ""))
     return denenen, len(gorulen), gonderilemeyen
 

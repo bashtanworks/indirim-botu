@@ -676,6 +676,29 @@ class FiyatTesti(unittest.TestCase):
         self.hata = None; self.assertEqual(don(), [])                          # silinmiş mesajın peşine düşülmez
         self.assertEqual(len(self.giden), 1)
 
+    def test_eleme(self):
+        def u(ad="Tost Makinesi", etiket=(), fiyat=1600.0, url="https://www.trendyol.com/x-p-1"):
+            return {"sku": url, "ad": ad, "url": url, "fiyat": fiyat, "etiket": list(etiket)}
+        def neden(*a, simdi=1e9, **k): return bot.eleme_nedeni(self.db, u(*a, **k), simdi)
+        for etiket, beklenen in (("⭐ 2,5 (193 değerlendirme)", None), ("⭐ 2,5 (28.816 değerlendirme)", None), ("⭐ 2,5 (100 değerlendirme)", None),
+                                 ("⭐ 3,4 (99 değerlendirme)", "düşük puan"), ("⭐ 1,0 (10 değerlendirme)", "düşük puan"),
+                                 ("⭐ 1,0 (9 değerlendirme)", None), ("⭐ 3,5 (50 değerlendirme)", None), ("⭐ 4,9 (50 değerlendirme)", None)):
+            with self.subTest(etiket=etiket):
+                self.assertEqual(neden(etiket=["🔻 Son 14 günün en düşük fiyatı", etiket]), beklenen)
+        self.assertEqual(neden("Genel Markalar Sauvagee edp"), "markasız ürün")
+        bot.gonderiyi_kaydet(self.db, 58, [(u(), 2000, 20.0)], 1e9 - 3600)
+        self.assertEqual(neden(url="https://www.trendyol.com/x-p-2"), "aynı ürün az önce gitti")
+        self.assertIsNone(neden(fiyat=1500.0)); self.assertIsNone(neden("Başka")); self.assertIsNone(neden(url="https://www.boyner.com.tr/x-p-2"))
+        self.assertIsNone(neden(simdi=1e9 + 86400))
+        self.db.execute("UPDATE gonderi SET bitti=1"); self.assertIsNone(neden())   # öbür ilanın indirimi bitmişse bu haber verilir
+
+    def test_eleme_turda(self):
+        """Aynı adlı iki ilandan yalnızca biri gider, elenen sonraki turlarda da gönderilmez."""
+        don = self.bitis_kur(2); asil = bot.kategoriyi_cek
+        bot.kategoriyi_cek = lambda url: {s: {**x, "ad": "Aynı Kazak"} for s, x in asil(url).items()}
+        don({0: 1600, 1: 1600}); don(); don(saat_sonra=30)
+        self.assertEqual(len(self.giden), 1)
+
     def test_biten_kampanya(self):
         don = self.bitis_kur(10)
         don({i: 1500 for i in range(10)}); self.assertEqual([len(a[0]) for a in self.giden], [10])
