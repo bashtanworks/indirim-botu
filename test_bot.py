@@ -420,10 +420,10 @@ class FiyatTesti(unittest.TestCase):
         r = oku("https://www.colins.com.tr/c/erkek-mont-243", f"<div data-variants='{json.dumps(renkler)}'>")
         self.assertEqual(ozet(r), [("7", "Erkek Siyah Mont", 1899.9, False), ("8", "Erkek Mavi Mont", 999.95, False)])
 
-        r = oku("https://www.kigili.com/collections/erkek-gomlek/products.json?limit=250", json.dumps({"products": [
-            {"handle": "gomlek-kk1", "title": "Gömlek", "variants": [{"price": "1499.00", "available": True}, {"price": "9.00", "available": False}]},
-            {"handle": "gomlek-kk2", "title": "Tükenen", "variants": [{"price": "99.00", "available": False}]}]}))
-        self.assertEqual(ozet(r), [("gomlek-kk1", "Gömlek", 1499.0, False)])
+        def kigili(no, sepet=""): return (f'<product-card class="a"><a href="/products/gomlek-kk{no}"><img></a><a href="/products/gomlek-kk{no}" class="b"'
+                                          f' datalayer-price="1499.00" datalayer-discount="0.00" >Koyu Gömlek</a><a href="/products/baska"></a>{sepet}</product-card>')
+        r = oku("https://www.kigili.com/collections/erkek-gomlek", kigili(1) + kigili(2, "<div> Sepette 1.049,30 TL </div>") + "<div>Sepette 5 TL</div>")
+        self.assertEqual(ozet(r), [("gomlek-kk1", "Koyu Gömlek", 1499.0, False), ("gomlek-kk2", "Koyu Gömlek", 1049.3, True)])
         self.assertEqual(r["www.kigili.com:gomlek-kk1"]["url"], "https://www.kigili.com/products/gomlek-kk1")
 
         def boyner(no, tur, stok=3): return {"Url": f"loft-mont-p-{no}", "Title": "Loft Mont", "Stock": stok,
@@ -432,7 +432,9 @@ class FiyatTesti(unittest.TestCase):
             {"props": {"pageProps": {"initialState": {"dsListingSearchService": {"queries": {"getFilters(1)": {}, "getProducts(1)": {"data": {
                 "Products": [boyner(1, "bestOffer"), boyner(2, "inBasketWithDiscount"), boyner(3, "", 0)]}}}}}}}}) + "</script>")
         self.assertEqual(ozet(r), [("1", "Loft Mont", 1649.95, False), ("2", "Loft Mont", 1649.95, True)])
-        self.assertEqual(bot.marka(r["www.boyner.com.tr:1"]), "Loft · Boyner")
+        self.assertEqual(bot.marka(r["www.boyner.com.tr:1"]), "Boyner")  # kampanya mağaza genelinde toplanır
+        self.assertEqual(bot.konu_etiketi("https://www.boyner.com.tr/erkek-mont-x-g3730-c23896554",
+                                          {**r["www.boyner.com.tr:1"], "ad": "Nike Mont"}), "#erkekgiyim #nike")
 
         k = "https://www.karaca.com/urun/"
         liste = {"@type": "ItemList", "itemListElement": [{"item": {"name": f"Karaca {a}", "url": k + a, "offers": {
@@ -504,6 +506,18 @@ class FiyatTesti(unittest.TestCase):
         self.db.execute("DELETE FROM gecmis"); gor(0, 1000); gor(2, 900)
         self.assertIsNone(de(2, 900))  # yeni izlenen ürün için "en düşük" denmez
         self.assertEqual(de(2, 950), "📊 Kısa süre önce daha ucuzdu: 900 TL")
+
+    def test_gecmis_sitenin_yazisiyla_celismez(self):
+        def etiket(sitenin, *gecmis):
+            self.db.execute("DELETE FROM gecmis")
+            for gun, fiyat in gecmis:
+                bot.gecmise_yaz(self.db, "1", fiyat, gun * 86400)
+            u = {"fiyat": 100, "etiket": [f"🔻 Son {sitenin} günün en düşük fiyatı", "⭐ 4,5"]}
+            bot.gecmisi_ekle(self.db, "1", u, 10 * 86400)
+            return u["etiket"]
+        self.assertEqual(etiket(14, (5, 200), (10, 100)), ["🔻 Son 14 günün en düşük fiyatı", "⭐ 4,5"])
+        self.assertEqual(etiket(3, (5, 200), (10, 100)), ["📊 Son 5 günde gördüğümüz en düşük fiyat", "⭐ 4,5"])
+        self.assertEqual(etiket(14, (5, 90), (10, 100)), ["📊 5 gün önce daha ucuzdu: 90 TL", "⭐ 4,5"])
 
     def test_gecmis_mesajda(self):
         """Tur sırasında yazılır, mesajda görünür, sitenin kendi "en düşük" yazısının yerini alır; eski kayıtlar silinir."""

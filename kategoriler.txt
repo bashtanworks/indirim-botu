@@ -302,21 +302,21 @@ https://www.colins.com.tr/c/erkek-corap-164 dakika=30
 https://www.colins.com.tr/c/erkek-bere-257 dakika=30
 https://www.colins.com.tr/c/erkek-kemer-168 dakika=30
 
-# Kiğılı (tek istekte 250 ürün)
-https://www.kigili.com/collections/erkek-gomlek/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-triko-kazak/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-sweatshirt/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-tisort/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-pantolon/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-mont-kaban/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-palto/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-hirka/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-yelek/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-ceket/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-takim-elbise/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-corap/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-kemer/products.json?limit=250 dakika=60
-https://www.kigili.com/collections/erkek-ayakkabi/products.json?limit=250 dakika=60
+# Kiğılı
+https://www.kigili.com/collections/erkek-gomlek dakika=60
+https://www.kigili.com/collections/erkek-triko-kazak dakika=60
+https://www.kigili.com/collections/erkek-sweatshirt dakika=60
+https://www.kigili.com/collections/erkek-tisort dakika=60
+https://www.kigili.com/collections/erkek-pantolon dakika=60
+https://www.kigili.com/collections/erkek-mont-kaban dakika=60
+https://www.kigili.com/collections/erkek-palto dakika=60
+https://www.kigili.com/collections/erkek-hirka dakika=60
+https://www.kigili.com/collections/erkek-yelek dakika=60
+https://www.kigili.com/collections/erkek-ceket dakika=60
+https://www.kigili.com/collections/erkek-takim-elbise dakika=60
+https://www.kigili.com/collections/erkek-corap dakika=60
+https://www.kigili.com/collections/erkek-kemer dakika=60
+https://www.kigili.com/collections/erkek-ayakkabi dakika=60
 
 # Boyner
 https://www.boyner.com.tr/erkek-mont-x-g3730-c23896554 dakika=30
