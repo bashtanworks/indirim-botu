@@ -552,7 +552,108 @@ class FiyatTesti(unittest.TestCase):
                          {"text": "🛒 Ürüne git", "url": "https://www.trendyol.com/x-p-1"})
         self.assertNotIn("reply_markup", giden[1]); self.assertIn("🔥 <b>%35", giden[1]["text"]); self.assertEqual(len(giden), 2)
         bot.mesaj_gonder(a, [({"ad": "A", "url": "https://www.koton.com/a", "fiyat": 80}, 100, 20.0)] * 5)
-        self.assertNotIn("reply_markup", giden[2]); self.assertIn("5 üründe indirim</b> · Koton", giden[2]["text"])
+        self.assertEqual([x["text"] for x in giden[2]["reply_markup"]["inline_keyboard"][0]], ["📤 Paylaş"])
+        self.assertIn("5 üründe indirim</b> · Koton", giden[3]["text"])
+
+    def test_paylas_dugmesi(self):
+        from urllib.parse import parse_qs
+        urun = {"ad": "Çay & Kahve %100 <b>", "url": "https://www.trendyol.com/x-p-1", "fiyat": 1600.0}
+        def coz(satir):
+            u = bot.urlsplit(satir[-1]["url"]); self.assertEqual((u.netloc, u.path), ("t.me", "/share/url"))
+            return {k: v[0] for k, v in parse_qs(u.query, strict_parsing=True).items()}
+        self.assertEqual(coz(bot.dugmeler([(urun, 2000, 20.0)])), {
+            "url": urun["url"], "text": "%20 indirim: Çay & Kahve %100 <b>\n2.000 TL yerine 1.600 TL\n\nDaha fazla indirim: https://t.me/indirimfinder1"})
+        self.assertEqual(coz(bot.dugmeler([(urun, 2000, 20.0)] * 7)), {
+            "url": "https://t.me/indirimfinder1", "text": "Çay · Trendyol: 7 üründe indirim, en çok %20"})
+        self.assertEqual([x["text"] for x in bot.dugmeler([(urun, 2000, 20.0)], bitti=True)], ["🛒 Ürüne git"])
+
+    def bitis_kur(self, adet=1):
+        """adet ürünü 2.000 TL'den izler; don({no: fiyat}) yeni tur döndürür. Mesajlar 1, 2, 3… diye numaralanır."""
+        fiyat, saat, self.duzenlenen, self.hata = {i: 2000 for i in range(adet)}, [1e9], [], None
+        yeniler = {"kategoriyi_cek": lambda url: {str(i): {"ad": f"Kazak {i}", "url": f"https://www.koton.com/{i}", "fiyat": f} for i, f in fiyat.items()},
+                   "SAYFA_ARASI": 0}
+        for ad, yeni in yeniler.items():
+            self.addCleanup(setattr, bot, ad, getattr(bot, ad)); setattr(bot, ad, yeni)
+        self.addCleanup(setattr, bot.time, "time", bot.time.time); bot.time.time = lambda: saat[0]
+        def gonder(*a): self.giden.append(a); return len(self.giden)
+        def duzenle(no, liste, son, bitti):
+            if self.hata: raise self.hata
+            self.duzenlenen.append((no, len(liste), son, bitti))
+        def don(yeni=(), saat_sonra=1):
+            self.duzenlenen.clear(); fiyat.update(yeni); saat[0] += saat_sonra * S
+            bot.tur(self.db, [("https://www.koton.com/erkek-mont/", 10, 0, 0)], gonder, duzenle)
+            return self.duzenlenen
+        don()
+        return don
+
+    def test_biten_indirim(self):
+        don = self.bitis_kur()
+        self.assertEqual(don({0: 1600}), []); self.assertEqual(len(self.giden), 1)
+        self.assertEqual(don({0: 1700}), [])                       # düşüşün çoğu duruyor
+        self.assertEqual(don({0: 1900}), [(1, 1, 1900, True)])     # bitti
+        self.assertEqual(don(), [])                                # bir kez düzenlenir
+        self.assertEqual(don({0: 1790}), [])                       # sınırda gidip gelmez
+        self.assertEqual(don({0: 1600}), [(1, 1, 1600, False)])    # geri geldi
+        self.assertEqual(don({0: 2000}), [(1, 1, 2000, True)])
+        for _ in range(3): don(saat_sonra=12)                      # zam kalıcı oldu, 2.000 yeni referans
+        self.assertEqual(don({0: 1500}), [])                       # yeni mesaj gider, eskisi "bitti" kalır
+        self.assertEqual(len(self.giden), 2)
+        self.assertEqual(don({0: 2000}), [(2, 1, 2000, True)])
+        don(saat_sonra=15 * 24)                                    # iki haftadan eski mesaj izlenmez
+        self.assertEqual([self.db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("gonderi", "gonderi_urun")], [0, 0])
+
+    def test_biten_indirim_duzenlenemezse(self):
+        don = self.bitis_kur()
+        don({0: 1600})
+        self.hata = OSError("ağ yok"); self.assertEqual(don({0: 2000}), [])
+        self.hata = None; self.assertEqual(don(), [(1, 1, 2000, True)])        # sonraki turda denenir
+        self.hata = bot.TelegramHatasi(400, "message to edit not found"); don({0: 1600})
+        self.hata = None; self.assertEqual(don(), [])                          # silinmiş mesajın peşine düşülmez
+        self.assertEqual(len(self.giden), 1)
+
+    def test_biten_kampanya(self):
+        don = self.bitis_kur(10)
+        don({i: 1500 for i in range(10)}); self.assertEqual([len(a[0]) for a in self.giden], [10])
+        self.assertEqual(don({i: 2000 for i in range(5)}), [])                 # yarısı sürüyor
+        self.assertEqual(don({5: 2000}), [(1, 10, 2000, True)])
+        self.assertEqual(don({6: 2000}), [])
+        self.assertEqual(don({i: 1500 for i in range(5)}), [(1, 10, 2000, False)])
+
+    def test_izleme_hatasi_mesaji_tekrarlatmaz(self):
+        don = self.bitis_kur()
+        def patla(*a): raise ValueError("x")
+        self.addCleanup(setattr, bot, "gonderiyi_kaydet", bot.gonderiyi_kaydet); bot.gonderiyi_kaydet = patla
+        don({0: 1600}); don()
+        self.assertEqual(len(self.giden), 1)
+
+    def test_mesaj_duzenleme_istegi(self):
+        istekler, yanit = [], [b'{"ok":true,"result":{"message_id":57}}']
+        def ac(istek, timeout):
+            istekler.append((istek.full_url.rsplit("/", 1)[1], json.loads(istek.data)))
+            if isinstance(yanit[0], bytes): return io.BytesIO(yanit[0])
+            raise bot.urllib.error.HTTPError("u", 400, "x", {}, io.BytesIO(json.dumps({"description": yanit[0]}).encode()))
+        for n, ad, yeni in ((bot.urllib.request, "urlopen", ac), (bot, "MESAJ_ARASI", 0)):
+            self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
+        a = {"token": "t", "kanal": "k"}
+        urun = {"ad": "Kettle <1>", "url": "https://www.karaca.com/urun/a", "fiyat": 1600.0, "etiket": ["⭐ 4,5", "#mutfak"]}
+        self.assertEqual(bot.mesaj_gonder(a, urun, 2000, 20.0), 57)
+        self.assertIn("<b>1.600 TL</b>\n💰 400 TL daha ucuz\n", istekler[0][1]["text"])
+        bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1950.0, True)
+        yol, g = istekler[1]
+        self.assertEqual((yol, g["message_id"], len(g["reply_markup"]["inline_keyboard"][0])), ("editMessageText", 57, 1))
+        self.assertEqual(g["text"], '⛔ <b>İndirim bitti</b> · Karaca\n\n<a href="https://www.karaca.com/urun/a">Kettle &lt;1&gt;</a>\n\n'
+                         'Fiyatı şimdi <b>1.950 TL</b>\n<s>2.000 TL → 1.600 TL</s>\n\n#mutfak\n')
+        bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1620.0, False)
+        self.assertIn("%19 indirim", istekler[2][1]["text"]); self.assertIn("<b>1.620 TL</b>\n💰 380 TL", istekler[2][1]["text"])
+        bot.mesaj_duzenle(a, 58, [(urun, 2000, 20.0)] * 6, 2000.0, True)
+        self.assertTrue(istekler[3][1]["text"].startswith("⛔ <b>Kampanya bitti</b> · Karaca\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n1. "))
+        self.assertNotIn("reply_markup", istekler[3][1])
+        yanit[0] = b"bozuk"; self.assertIsNone(bot.mesaj_gonder(a, urun, 2000, 20.0))   # yanıt okunmasa da mesaj gitmiştir
+        yanit[0] = "Bad Request: message is not modified"; bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1950.0, True)
+        yanit[0] = "Bad Request: message to edit not found"
+        with self.assertRaises(bot.TelegramHatasi) as h:
+            bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1950.0, True)
+        self.assertEqual(h.exception.kod, 400)
 
     def test_engelleyen_site_digerlerini_durdurmaz(self):
         istekler = []

@@ -22,7 +22,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 KLASOR = Path(__file__).resolve().parent
 KIMLIK = "FiyatTakipBot/0.1"
@@ -97,6 +97,11 @@ ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans
 GECMIS_GUN = 30          # mesajda bu kadar günlük fiyat geçmişine bakılır
 GECMIS_EN_AZ = 3         # ürün bundan az gündür izleniyorsa geçmiş yazılmaz
 GECMIS_SAKLA = 60        # bu kadar gündür görülmeyen fiyatlar silinir
+BITIS_GUN = 14           # gönderilen mesaj bu kadar gün izlenir; fiyat geri çıkarsa "İndirim bitti" diye düzenlenir
+BITIS_PAYI = 0.5         # düşüşün bundan azı kaldıysa indirim bitmiş sayılır
+BITIS_DONUS = 0.9        # en az bu kadarı geri geldiyse mesaj eski haline döner (sınırda gidip gelmesin)
+BITIS_SINIRI = 10        # bir turda en çok bu kadar eski mesaj düzenlenir, kalanı sonraki tura kalır
+KANAL_ADRESI = "https://t.me/indirimfinder1"
 
 # alan adı: (görünen ad, izin verilen adres yolu, ürün adresindeki numara)
 SITELER = {
@@ -127,6 +132,12 @@ class SiteEngeli(Exception):
 
 class MesajSiniri(Exception):
     pass
+
+
+class TelegramHatasi(RuntimeError):
+    def __init__(self, kod, aciklama):
+        super().__init__(f"Telegram hatası {kod}: {aciklama}")
+        self.kod, self.aciklama = kod, aciklama
 
 
 def uyar(metin):
@@ -661,6 +672,11 @@ def veritabani(yol):
     # Fiyat geçmişi: her satır, fiyatın değişmeden kaldığı bir dönem
     db.execute("CREATE TABLE IF NOT EXISTS gecmis (sku TEXT, ilk REAL, son REAL, fiyat REAL,"
                " PRIMARY KEY (sku, ilk)) WITHOUT ROWID")
+    # Kanala giden mesajlar (no: Telegram'daki numarası) ve içlerindeki ürünler; biten indirimi işaretlemek için
+    db.execute("CREATE TABLE IF NOT EXISTS gonderi (no INTEGER PRIMARY KEY, zaman REAL, bitti INTEGER, liste TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS gonderi_urun (no INTEGER, sku TEXT, eski REAL, yeni REAL, son REAL, bitti INTEGER,"
+               " PRIMARY KEY (no, sku)) WITHOUT ROWID")
+    db.execute("CREATE INDEX IF NOT EXISTS gonderi_sku ON gonderi_urun (sku)")
     return db
 
 
@@ -814,8 +830,8 @@ def bekleyenleri_gonder(db, simdi, tekler, tek_gonder, toplu_gonder):
             continue
         satirlar = db.execute("SELECT sku, ad, url, yeni, eski, (eski - yeni) / eski * 100, etiket FROM bekleyen"
                               " WHERE marka=? ORDER BY 6 DESC, sku", (ad,)).fetchall()
-        liste = [({"ad": a, "url": u, "fiyat": y, "etiket": json.loads(t)}, e, o)
-                 for _, a, u, y, e, o, t in satirlar]
+        liste = [({"sku": s, "ad": a, "url": u, "fiyat": y, "etiket": json.loads(t)}, e, o)
+                 for s, a, u, y, e, o, t in satirlar]
         try:
             if len(liste) > 1 and len(liste) + tekler[ad] > KAMPANYA_SINIRI:
                 toplu_gonder(liste)
@@ -836,6 +852,47 @@ def bekleyenleri_gonder(db, simdi, tekler, tek_gonder, toplu_gonder):
     return mesaj, urun_sayisi, hatali
 
 
+# ---------- biten indirimler ----------
+
+def gonderiyi_kaydet(db, no, liste, simdi):
+    for urun, eski, _ in liste:
+        # Aynı ürünün yeni mesajı gitti; bittiği yazılmış eski mesajı öyle kalsın.
+        db.execute("DELETE FROM gonderi_urun WHERE sku=? AND bitti=1", (urun["sku"],))
+        db.execute("INSERT OR REPLACE INTO gonderi_urun VALUES (?,?,?,?,?,0)",
+                   (no, urun["sku"], eski, urun["fiyat"], urun["fiyat"]))
+    alanlar = ("ad", "url", "fiyat", "aciklama", "etiket")
+    db.execute("INSERT OR REPLACE INTO gonderi VALUES (?,?,0,?)", (no, simdi, json.dumps(
+        [({k: urun[k] for k in alanlar if k in urun}, eski, oran) for urun, eski, oran in liste], ensure_ascii=False)))
+
+
+def gonderilen_fiyati_izle(db, sku, fiyat):
+    db.execute("UPDATE gonderi_urun SET son=:f, bitti=CASE WHEN eski - :f < (eski - yeni) * :bitis THEN 1"
+               " WHEN eski - :f >= (eski - yeni) * :donus THEN 0 ELSE bitti END WHERE sku=:sku",
+               {"f": fiyat, "sku": sku, "bitis": BITIS_PAYI, "donus": BITIS_DONUS})
+
+
+def bitenleri_isaretle(db, simdi, duzenle):
+    """Durumu değişen mesajları düzenler, sayısını döndürür. Toplu mesaj, ürünlerin yarısından çoğu bitince bitmiş sayılır."""
+    db.execute("DELETE FROM gonderi WHERE zaman < ?", (simdi - BITIS_GUN * 86400,))
+    db.execute("DELETE FROM gonderi_urun WHERE no NOT IN (SELECT no FROM gonderi)")
+    db.commit()
+    sayi = 0
+    for no, liste, bitti, son in db.execute(
+            "SELECT g.no, g.liste, AVG(u.bitti) > 0.5, MAX(u.son) FROM gonderi g JOIN gonderi_urun u ON u.no = g.no"
+            " GROUP BY g.no HAVING g.bitti != (AVG(u.bitti) > 0.5) ORDER BY g.no DESC LIMIT ?", (BITIS_SINIRI,)).fetchall():
+        try:
+            duzenle(no, json.loads(liste), son, bool(bitti))
+            db.execute("UPDATE gonderi SET bitti=? WHERE no=?", (bitti, no))
+            sayi += 1
+        except Exception as hata:
+            yaz(f"Eski mesaj düzenlenemedi: {hata}")
+            if getattr(hata, "kod", 0) != 400:
+                break  # geçici sorun, sonraki turda yeniden denenir
+            db.execute("DELETE FROM gonderi WHERE no=?", (no,))  # mesaj silinmiş ya da artık düzenlenemiyor
+        db.commit()
+    return sayi
+
+
 # ---------- Telegram ----------
 
 def tl(fiyat):
@@ -848,6 +905,7 @@ def mesaj_metni(urun, eski, oran):
         f"{'🔥' if oran >= ALEV else '📉'} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
         f"<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
+        f"💰 {tl(round(eski - urun['fiyat']))} daha ucuz\n"
         + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
         + "".join(f"{html.escape(e)}\n" for e in etiketler if e[0] != "#")
         + "".join(f"\n{e}\n" for e in etiketler if e[0] == "#") +
@@ -855,7 +913,14 @@ def mesaj_metni(urun, eski, oran):
     )
 
 
-def kampanya_metni(liste):
+def bitti_metni(urun, eski, son):
+    etiket = "".join(f"\n{e}\n" for e in urun.get("etiket", []) if e[0] == "#")
+    return (f"⛔ <b>İndirim bitti</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
+            f"<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
+            f"Fiyatı şimdi <b>{tl(son)}</b>\n<s>{tl(eski)} → {tl(urun['fiyat'])}</s>\n{etiket}")
+
+
+def kampanya_metni(liste, bitti=False):
     """liste: en yüksek indirimden başlayarak (urun, eski, oran). Renkleri ayrı olan aynı ürün bir kez yazılır."""
     satirlar, gorulen = [], set()
     for urun, eski, oran in liste:
@@ -869,35 +934,72 @@ def kampanya_metni(liste):
                             f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b> (%{int(oran)})\n")
     en_cok, en_az = int(liste[0][2]), int(liste[-1][2])
     konular = dict.fromkeys(k for urun, *_ in liste for e in urun.get("etiket", []) if e[0] == "#" for k in e.split())
-    return (f"{'🔥' if en_cok >= ALEV else '📉'} <b>{len(liste)} üründe indirim</b> · {html.escape(marka(liste[0][0]))}\n"
-            + (f"%{en_az} ile %{en_cok} arası\n\n" if en_az != en_cok else f"Hepsinde %{en_cok}\n\n")
+    ad = html.escape(marka(liste[0][0]))
+    return ((f"⛔ <b>Kampanya bitti</b> · {ad}\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n" if bitti else
+             f"{'🔥' if en_cok >= ALEV else '📉'} <b>{len(liste)} üründe indirim</b> · {ad}\n")
+            + ("" if bitti else f"%{en_az} ile %{en_cok} arası\n\n" if en_az != en_cok else f"Hepsinde %{en_cok}\n\n")
             + "\n".join(satirlar)
-            + (f"\n➕ {len(liste) - len(satirlar)} ürün daha indirimde\n" if len(liste) > len(satirlar) else "")
+            + (f"\n➕ {len(liste) - len(satirlar)} ürün daha indirimde\n" if len(liste) > len(satirlar) and not bitti else "")
             + (f"\n{' '.join(konular)}\n" if konular else "")
             + "\n<i>Fiyatlar değişebilir.</i>")
 
 
+def dugmeler(liste, bitti=False):
+    """Mesajın altındaki düğmeler: ürüne gitme (tek üründe) ve arkadaşına gönderme (indirim sürüyorsa)."""
+    urun, eski, oran = liste[0]
+    satir = [{"text": "🛒 Ürüne git", "url": urun["url"]}] if len(liste) == 1 else []
+    if not bitti:
+        if len(liste) == 1:
+            adres = urun["url"]
+            yazi = (f"%{int(oran)} indirim: {urun['ad'][:120]}\n{tl(eski)} yerine {tl(urun['fiyat'])}\n\n"
+                    f"Daha fazla indirim: {KANAL_ADRESI}")
+        else:
+            adres, yazi = KANAL_ADRESI, f"{marka(urun)}: {len(liste)} üründe indirim, en çok %{int(oran)}"
+        satir.append({"text": "📤 Paylaş", "url": "https://t.me/share/url?" + urlencode(
+            {"url": adres, "text": yazi}, quote_via=quote)})
+    return satir
+
+
 def mesaj_gonder(ayar, *a):
-    """a: tek ürün için (urun, eski, oran), toplu mesaj için yalnızca liste."""
+    """a: tek ürün için (urun, eski, oran), toplu mesaj için yalnızca liste. Mesajın numarasını döndürür."""
     if isinstance(a[0], list):
-        telegrama_gonder(ayar, kampanya_metni(a[0]))
+        return telegrama_gonder(ayar, kampanya_metni(a[0]), dugmeler(a[0]))
+    return telegrama_gonder(ayar, mesaj_metni(*a), dugmeler([a]))
+
+
+def mesaj_duzenle(ayar, no, liste, son, bitti):
+    """Biten indirimin mesajını "bitti" yapar, indirim geri geldiyse eski haline döndürür."""
+    if len(liste) > 1:
+        metin = kampanya_metni(liste, bitti)
+    elif bitti:
+        metin = bitti_metni(*liste[0][:2], son)
     else:
-        telegrama_gonder(ayar, mesaj_metni(*a), a[0]["url"])
+        urun, eski, _ = liste[0]
+        liste = [({**urun, "fiyat": son}, eski, (eski - son) / eski * 100)]
+        metin = mesaj_metni(*liste[0])
+    telegrama_gonder(ayar, metin, dugmeler(liste, bitti), no)
 
 
-def telegrama_gonder(ayar, metin, url=None):
+def telegrama_gonder(ayar, metin, dugme=None, no=None):
+    """Mesajı gönderir, no verilirse o numaralı mesajı düzenler. Mesajın numarasını döndürür."""
     govde = {"chat_id": ayar["kanal"], "text": metin, "parse_mode": "HTML"}
-    if url:
-        govde["reply_markup"] = {"inline_keyboard": [[{"text": "🛒 Ürüne git", "url": url}]]}
+    if no:
+        govde["message_id"] = no
+    if dugme:
+        govde["reply_markup"] = {"inline_keyboard": [dugme]}
     for _ in range(3):
         istek = urllib.request.Request(
-            f"https://api.telegram.org/bot{ayar['token']}/sendMessage",
+            f"https://api.telegram.org/bot{ayar['token']}/{'editMessageText' if no else 'sendMessage'}",
             data=json.dumps(govde).encode(), headers={"Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(istek, timeout=30):
-                time.sleep(MESAJ_ARASI)
-                return
+            with urllib.request.urlopen(istek, timeout=30) as yanit:
+                try:  # mesaj gitti; yanıt okunamazsa yeniden gönderilmesin, yalnızca izlenmesin
+                    numara = json.loads(yanit.read())["result"]["message_id"]
+                except (KeyError, OSError, TypeError, ValueError):
+                    numara = None
+            time.sleep(MESAJ_ARASI)
+            return numara
         except urllib.error.HTTPError as hata:
             try:
                 yanit = json.loads(hata.read())
@@ -906,11 +1008,11 @@ def telegrama_gonder(ayar, metin, url=None):
             if hata.code == 429:
                 time.sleep(yanit.get("parameters", {}).get("retry_after", 30) + 1)
                 continue
+            if hata.code == 400 and "not modified" in yanit.get("description", ""):
+                return no  # mesaj zaten istenen halde
             if hata.code == 400 and govde.pop("reply_markup", None):
                 continue  # düğme kabul edilmezse mesaj düğmesiz gitsin; ürün adı da bağlantı
-            raise RuntimeError(
-                f"Telegram hatası {hata.code}: {yanit.get('description', '')}"
-            ) from None
+            raise TelegramHatasi(hata.code, yanit.get("description", "")) from None
     raise RuntimeError("Telegram çok fazla mesaj uyarısı veriyor")
 
 
@@ -950,7 +1052,7 @@ def sirasi_gelenler(db, kategoriler, simdi):
     return secilen
 
 
-def tur(db, kategoriler, gonder):
+def tur(db, kategoriler, gonder, duzenle=None):
     """(denenen sayfa, okunan ürün, gönderilemeyen mesaj) döndürür."""
     gorulen, denenen, gonderilen, gonderilemeyen, son_istek = set(), 0, 0, 0, {}
     ertelenen, marka_sayisi, tekler = 0, Counter(), Counter()
@@ -958,13 +1060,21 @@ def tur(db, kategoriler, gonder):
     toplu = {m for m, in db.execute("SELECT marka FROM kampanya WHERE zaman > ?", (time.time() - KAMPANYA_ARA,))}
     bekleyen = {s for s, in db.execute("SELECT sku FROM bekleyen")}
 
+    def gonder_ve_kaydet(*a):
+        no = gonder(*a)
+        if no:
+            try:
+                gonderiyi_kaydet(db, no, a[0] if isinstance(a[0], list) else [a], time.time())
+            except Exception as hata:  # mesaj gitti; hata yukarı çıkarsa aynı mesaj yeniden gönderilir
+                yaz(f"Mesaj izlenemeyecek: {hata}")
+
     def tek_gonder(*a):
         nonlocal gonderilen
         if gonderilen >= TUR_MESAJ_SINIRI:
             raise MesajSiniri
         satis_bilgisi_ekle(a[0])
         son_istek[urlsplit(a[0]["url"]).netloc] = time.time()
-        gonder(*a)
+        gonder_ve_kaydet(*a)
         gonderilen += 1
 
     engelli = {s for s, in db.execute("SELECT site FROM ara WHERE bitis > ?", (time.time(),))}
@@ -1018,6 +1128,7 @@ def tur(db, kategoriler, gonder):
                 bekleyeni_guncelle(db, sku, urun["fiyat"])
 
             def isle(u, eski, oran):
+                u["sku"] = sku
                 gecmisi_ekle(db, sku, u, time.time())
                 u["etiket"] = u.get("etiket", []) + [konu_etiketi(sayfa_adresi(url, 1), u)]
                 if toplanir and marka(u) in toplu:
@@ -1034,13 +1145,16 @@ def tur(db, kategoriler, gonder):
             except Exception as hata:
                 gonderilemeyen += 1
                 yaz(f"Gönderilemedi, sonra yeniden denenecek: {hata}")
+            gonderilen_fiyati_izle(db, sku, urun["fiyat"])
     db.execute("DELETE FROM gecmis WHERE son < ?", (time.time() - GECMIS_SAKLA * 86400,))
     db.commit()
-    kampanya, toplanan, hatali = bekleyenleri_gonder(db, time.time(), tekler, tek_gonder, gonder)
+    kampanya, toplanan, hatali = bekleyenleri_gonder(db, time.time(), tekler, tek_gonder, gonder_ve_kaydet)
     gonderilemeyen += hatali
+    biten = bitenleri_isaretle(db, time.time(), duzenle) if duzenle else 0
     yaz(f"Tur bitti: {len(gorulen)} ürün, {gonderilen} indirim"
         + (f", {kampanya} toplu mesajda {toplanan} indirim" if kampanya else "")
-        + (f", {ertelenen} indirim sonraki tura kaldı" if ertelenen else ""))
+        + (f", {ertelenen} indirim sonraki tura kaldı" if ertelenen else "")
+        + (f", {biten} eski mesajın durumu güncellendi" if biten else ""))
     return denenen, len(gorulen), gonderilemeyen
 
 
@@ -1100,20 +1214,22 @@ def main():
         yaz("Test mesajı gönderildi, kanala bak.")
         return
 
+    def gonder(*a): return mesaj_gonder(ayar, *a)
+    def duzenle(*a): mesaj_duzenle(ayar, *a)
+
     db = veritabani(KLASOR / "fiyatlar.db")
     if "--sure" in sys.argv:
         bitis = time.time() + float(sys.argv[sys.argv.index("--sure") + 1]) * 3600
         while True:
             basla = time.time()
-            tur(db, kategoriler, lambda *a: mesaj_gonder(ayar, *a))
+            tur(db, kategoriler, gonder, duzenle)
             sonraki = max(time.time(), basla + ayar["aralik"])
             if sonraki >= bitis:
                 return
             time.sleep(sonraki - time.time())
 
     if "--tek" in sys.argv:
-        denenen, okunan, gonderilemeyen = tur(
-            db, kategoriler, lambda *a: mesaj_gonder(ayar, *a))
+        denenen, okunan, gonderilemeyen = tur(db, kategoriler, gonder, duzenle)
         if denenen and not okunan:
             sys.exit("Hiç ürün okunamadı.")
         if gonderilemeyen:
@@ -1125,9 +1241,10 @@ def main():
     while True:
         yeni = github_calisiyor()
         github = github if yeni is None else yeni
-        yaz("GitHub çalışıyor, yalnızca MediaMarkt, Vatan, n11, Mavi ve LTB okunacak" if github
+        yaz("GitHub çalışıyor, yalnızca onun okuyamadığı siteler okunacak: " + ", ".join(sorted(SITELER[s][0] for s in GITHUB_OKUYAMAZ))
+            if github
             else "GitHub kendiliğinden çalışmıyor, tüm siteler okunacak")
-        tur(db, yerel_kategoriler(kategoriler, github), lambda *a: mesaj_gonder(ayar, *a))
+        tur(db, yerel_kategoriler(kategoriler, github), gonder, duzenle)
         time.sleep(ayar["aralik"])
 
 
