@@ -7,7 +7,7 @@ on:
       site:
         description: "Denenecek site"
         type: choice
-        options: [www.n11.com, www.mediamarkt.com.tr, www.vatanbilgisayar.com, www.koton.com]
+        options: [www.n11.com, www.mediamarkt.com.tr, www.vatanbilgisayar.com, www.koton.com, www.mavi.com]
 
 permissions:
   contents: read

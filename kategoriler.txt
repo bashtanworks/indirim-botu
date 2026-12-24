@@ -54,6 +54,18 @@ https://www.trendyol.com/pull-bear-erkek-sapka-x-b592-g2-c1181 dakika=60 sayfa=8
 https://www.trendyol.com/pull-bear-erkek-corap-x-b592-g2-c1038 dakika=60 sayfa=8
 https://www.trendyol.com/pull-bear-erkek-t-shirt-x-b592-g2-c73 dakika=60 sayfa=8
 
+# Erkek giyim: Mavi
+https://www.mavi.com/erkek/sweatshirt/c/2
+https://www.mavi.com/erkek/dis+giyim/c/2
+https://www.mavi.com/erkek/pantolon/c/2
+https://www.mavi.com/erkek/jean/c/2
+https://www.mavi.com/erkek/triko/c/2
+https://www.mavi.com/erkek/tisort/c/2
+https://www.mavi.com/erkek/gomlek/c/2
+https://www.mavi.com/erkek/esofman+alti/c/2
+https://www.mavi.com/erkek/aksesuar/sapka/c/2
+https://www.mavi.com/erkek/corap/c/2
+
 # Erkek giyim: Koton
 https://www.koton.com/sezonun-cok-satanlari/?attributes_filterable_gender=Erkek
 https://www.koton.com/erkek-sweatshirt/

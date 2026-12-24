@@ -212,6 +212,19 @@ class FiyatTesti(unittest.TestCase):
         kalan = {bot.urlsplit(x[0]).netloc for x in bot.yerel_kategoriler(k, True)}
         self.assertEqual(kalan, bot.GITHUB_OKUYAMAZ)
 
+    def test_mavi(self):
+        def kart(no, fiyat):
+            return (f'<li spa class="product-list-item" data-product-code="{no}" data-page="0"><a href="/lacivert-mont/p/{no}">'
+                    f'</a><h3 class="n"><!----> Lacivert &amp; Gri Mont <!----></h3><data _x="" class="price" value="{fiyat}">'
+                    '899,99 TL</data><del class="old-price">1.499,99 TL</del></li>')
+        adres = "https://www.mavi.com/erkek/dis+giyim/mont/c/2"
+        self.assertTrue(bot.gecerli_adres(adres))
+        self.assertFalse(bot.gecerli_adres("https://www.mavi.com/kadin/mont/c/1"))
+        u = bot.mavi_ayikla(kart("0S1-82", "899.99") + kart("0S2-9", "0") + '<li data-product-code="bozuk">', adres)
+        self.assertEqual(u, {"www.mavi.com:0S1-82": {
+            "ad": "Lacivert & Gri Mont", "url": "https://www.mavi.com/lacivert-mont/p/0S1-82", "fiyat": 899.99}})
+        self.assertEqual(bot.urun_kimligi("https://www.mavi.com/lacivert-mont/p/0S1-82"), "www.mavi.com:0S1-82")
+
     def test_koton(self):
         kart = ('js-product-wrapper product-item " data-sku="86" data-pk="1629089" '
                 'data-url="/jean-siyah-4234974-2/" data-price= "749.99" > '

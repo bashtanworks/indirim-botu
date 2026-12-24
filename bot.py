@@ -1,4 +1,4 @@
-"""Trendyol, Koton, n11, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
+"""Trendyol, Koton, Mavi, n11, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
 
   py -3 bot.py --deneme   Fiyatları bir kez okur, Telegram'a bir şey göndermez
                           (--deneme www.n11.com yazılırsa yalnızca o siteyi okur)
@@ -31,6 +31,7 @@ SITE_ARASI = {"www.vatanbilgisayar.com": 10}  # robots.txt'te daha uzun ara iste
 SAYFALAR = {  # site: (sayfa parametresi, okunacak sayfa, dolu bir sayfadaki ürün)
     "www.trendyol.com": ("pi", 3, 36),       # 108 ürün
     "www.koton.com": ("page", 5, 24),        # 120 ürün
+    "www.mavi.com": ("page", 5, 24),
     "www.mediamarkt.com.tr": ("page", 3, 12),
 }   # Vatan'ın robots.txt'i sonraki sayfaları yasaklar, n11 botlara 403 veriyor
 IZINLI_SORGU = {("www.koton.com", "attributes_filterable_gender=Erkek"),
@@ -54,6 +55,7 @@ SITELER = {
     "www.vatanbilgisayar.com": ("Vatan Bilgisayar", r"/([a-z0-9-]+/){1,2}", r"/([^/]+)\.html"),
     "www.n11.com": ("n11", r"/[a-z0-9-]+(/[a-z0-9-]+){0,3}", r"-(\d+)$"),
     "www.koton.com": ("Koton", r"/[a-z0-9-]+/", r"-(\d+(?:-\d+)?)/$"),
+    "www.mavi.com": ("Mavi", r"/erkek(/[a-z0-9+-]+){1,2}/c/2", r"/p/([\w-]+)$"),
 }
 
 
@@ -238,6 +240,23 @@ def koton_ayikla(sayfa, adres):
     return urunler
 
 
+def mavi_ayikla(sayfa, adres):
+    urunler = {}
+    for kart in re.split(r'<li [^>]*data-product-code=', sayfa)[1:]:
+        no = re.match(r'"([\w-]+)"', kart)
+        yol = re.search(r'href="(/[^"?]+/p/[\w-]+)"', kart)
+        ad = re.search(r'<h3[^>]*>(.*?)</h3>', kart, re.S)
+        fiyat = re.search(r'<data [^>]*class="price"[^>]*value="([\d.]+)"', kart)
+        if not (no and yol and ad and fiyat and yol.group(1).endswith("/p/" + no.group(1))):
+            continue
+        if float(fiyat.group(1)) > 0:
+            urunler[f"www.mavi.com:{no.group(1)}"] = {
+                "ad": html.unescape(re.sub(r"<[^>]+>", "", ad.group(1))).strip(),
+                "url": urljoin(adres, yol.group(1)), "fiyat": float(fiyat.group(1)),
+            }
+    return urunler
+
+
 KART_BOYU = 12000
 ROZETLER = {
     "BEST_SELLER": "🏆 En çok satan {}. ürün",
@@ -320,7 +339,8 @@ def trendyol_ayikla(sayfa, adres):
     return urunler
 
 
-AYIKLAYICILAR = {"www.trendyol.com": trendyol_ayikla, "www.vatanbilgisayar.com": vatan_ayikla, "www.koton.com": koton_ayikla}
+AYIKLAYICILAR = {"www.trendyol.com": trendyol_ayikla, "www.vatanbilgisayar.com": vatan_ayikla, "www.koton.com": koton_ayikla,
+                "www.mavi.com": mavi_ayikla}
 
 
 def kategoriyi_cek(url):
