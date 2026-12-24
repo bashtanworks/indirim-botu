@@ -1,4 +1,4 @@
-"""Trendyol, Koton, Mavi, n11, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
+"""Trendyol, Koton, Mavi, LTB, n11, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
 
   py -3 bot.py --deneme   Fiyatları bir kez okur, Telegram'a bir şey göndermez
                           (--deneme www.n11.com yazılırsa yalnızca o siteyi okur)
@@ -32,6 +32,7 @@ SAYFALAR = {  # site: (sayfa parametresi, okunacak sayfa, dolu bir sayfadaki ür
     "www.trendyol.com": ("pi", 3, 36),       # 108 ürün
     "www.koton.com": ("page", 5, 24),        # 120 ürün
     "www.mavi.com": ("page", 5, 24),
+    "www.ltbjeans.com": ("pageIndex", 44, 12),  # sıfırdan sayar; erkek sayfasının tamamı 44 sayfa
     "www.mediamarkt.com.tr": ("page", 3, 12),
 }   # Vatan'ın robots.txt'i sonraki sayfaları yasaklar, n11 botlara 403 veriyor
 IZINLI_SORGU = {("www.koton.com", "attributes_filterable_gender=Erkek"),
@@ -55,6 +56,7 @@ SITELER = {
     "www.vatanbilgisayar.com": ("Vatan Bilgisayar", r"/([a-z0-9-]+/){1,2}", r"/([^/]+)\.html"),
     "www.n11.com": ("n11", r"/[a-z0-9-]+(/[a-z0-9-]+){0,3}", r"-(\d+)$"),
     "www.koton.com": ("Koton", r"/[a-z0-9-]+/", r"-(\d+(?:-\d+)?)/$"),
+    "www.ltbjeans.com": ("LTB", r"/tr-TR/[a-z0-9-]+", r"-p-(\d+)$"),
     "www.mavi.com": ("Mavi", r"/erkek(/[a-z0-9+-]+){1,2}/c/2", r"/p/([\w-]+)$"),
 }
 
@@ -129,16 +131,17 @@ def kategorileri_oku(varsayilan_indirim):
 
 
 def sayfa_no(url):
-    es = re.search(r"[?&](?:pi|page)=(\d+)$", url)
-    return int(es.group(1)) if es else 1
+    es = re.search(r"[?&](pi|page|pageIndex)=(\d+)$", url)
+    return int(es.group(2)) + (es.group(1) == "pageIndex") if es else 1
 
 
 def sayfa_adresi(url, no):
     """Kategorinin no. sayfası; url hangi sayfa olursa olsun."""
-    kok = re.sub(r"[?&](?:pi|page)=\d+$", "", url)
+    kok = re.sub(r"[?&](?:pi|page|pageIndex)=\d+$", "", url)
     if no == 1:
         return kok
-    return f"{kok}{'&' if '?' in kok else '?'}{SAYFALAR[urlsplit(url).netloc][0]}={no}"
+    ad = SAYFALAR[urlsplit(url).netloc][0]
+    return f"{kok}{'&' if '?' in kok else '?'}{ad}={no - (ad == 'pageIndex')}"
 
 
 def arka_sayfalar(kategori, sayfa=0):
@@ -237,6 +240,25 @@ def koton_ayikla(sayfa, adres):
             urunler[f"www.koton.com:{no}"] = {
                 "ad": f"{ad} ({renk})" if renk else ad, "url": urljoin(adres, yol), "fiyat": fiyat,
             }
+    return urunler
+
+
+def ltb_ayikla(sayfa, adres):
+    veri = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', sayfa, re.S)
+    try:
+        liste = json.loads(veri.group(1))["props"]["pageProps"]["productList"]["products"]["data"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return {}
+    urunler = {}
+    for u in liste:
+        try:
+            fiyat, para, slug = u["price"]["newPrice"], u["price"]["currencyCode"], u["slug"]
+            if fiyat > 0 and para.startswith("TRY") and slug.endswith(f"-p-{u['variantId']}"):
+                urunler[f"www.ltbjeans.com:{u['variantId']}"] = {
+                    "ad": u["productName"].strip(), "url": urljoin(adres, f"/tr-TR/{slug}"), "fiyat": float(fiyat),
+                }
+        except (AttributeError, KeyError, TypeError):
+            continue
     return urunler
 
 
@@ -340,7 +362,7 @@ def trendyol_ayikla(sayfa, adres):
 
 
 AYIKLAYICILAR = {"www.trendyol.com": trendyol_ayikla, "www.vatanbilgisayar.com": vatan_ayikla, "www.koton.com": koton_ayikla,
-                "www.mavi.com": mavi_ayikla}
+                "www.mavi.com": mavi_ayikla, "www.ltbjeans.com": ltb_ayikla}
 
 
 def kategoriyi_cek(url):

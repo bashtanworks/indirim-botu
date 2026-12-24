@@ -212,6 +212,24 @@ class FiyatTesti(unittest.TestCase):
         kalan = {bot.urlsplit(x[0]).netloc for x in bot.yerel_kategoriler(k, True)}
         self.assertEqual(kalan, bot.GITHUB_OKUYAMAZ)
 
+    def test_ltb(self):
+        def urun(no, fiyat, para="TRY-TR"):
+            return {"variantId": no, "productName": "Siyah Mont ", "slug": f"siyah-mont-p-{no}",
+                    "price": {"newPrice": fiyat, "oldPrice": 999, "currencyCode": para}}
+        adres = "https://www.ltbjeans.com/tr-TR/erkek"
+        veri = {"props": {"pageProps": {"productList": {"products": {"data": [
+            urun(7, 949.99), urun(8, 20.5, "EUR-EU"), urun(9, 0), {"variantId": 10}]}}}}}
+        u = bot.ltb_ayikla(f'<script id="__NEXT_DATA__" type="x">{json.dumps(veri)}</script>', adres)
+        self.assertEqual(u, {"www.ltbjeans.com:7": {
+            "ad": "Siyah Mont", "url": "https://www.ltbjeans.com/tr-TR/siyah-mont-p-7", "fiyat": 949.99}})
+        self.assertEqual(bot.ltb_ayikla("<html></html>", adres), {})
+        self.assertTrue(bot.gecerli_adres(adres))
+        self.assertEqual(bot.urun_kimligi("https://www.ltbjeans.com/tr-TR/siyah-mont-p-7"), "www.ltbjeans.com:7")
+        # Site sayfaları sıfırdan sayar: 2. sayfa pageIndex=1
+        self.assertEqual(bot.sayfa_adresi(adres, 2), adres + "?pageIndex=1")
+        self.assertEqual(bot.sayfa_no(adres + "?pageIndex=1"), 2)
+        self.assertEqual(bot.sayfa_adresi(adres + "?pageIndex=2", 1), adres)
+
     def test_mavi(self):
         def kart(no, fiyat):
             return (f'<li spa class="product-list-item" data-product-code="{no}" data-page="0"><a href="/lacivert-mont/p/{no}">'

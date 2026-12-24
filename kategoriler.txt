@@ -66,6 +66,9 @@ https://www.mavi.com/erkek/esofman+alti/c/2
 https://www.mavi.com/erkek/aksesuar/sapka/c/2
 https://www.mavi.com/erkek/corap/c/2
 
+# Erkek giyim: LTB
+https://www.ltbjeans.com/tr-TR/erkek
+
 # Erkek giyim: Koton
 https://www.koton.com/sezonun-cok-satanlari/?attributes_filterable_gender=Erkek
 https://www.koton.com/erkek-sweatshirt/
