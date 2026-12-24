@@ -913,8 +913,23 @@ def bekleyenleri_gonder(db, simdi, tekler, tek_gonder, toplu_gonder):
     return mesaj, urun_sayisi, hatali
 
 
-def eleme_nedeni(db, urun, simdi):
-    """Kanala yazılmaması gereken ürünün nedeni, yoksa None."""
+def benzer(ad1, ad2):
+    """Adlar aynı ürünün iki ilanı ya da iki rengi olacak kadar benziyor mu?
+
+    Uzun adlarda sözcüklerin çoğunun, kısa adlarda ise model numarasıyla birlikte neredeyse hepsinin
+    ortak olması aranır; "Suni Deri Cüzdan" ile "Suni Deri Kemer" bu yüzden ayrı kalır.
+    """
+    s1, s2 = (set(re.findall(r"\w+(?:[.,]\d+)?", ad.replace("İ", "i").replace("I", "ı").lower())) for ad in (ad1, ad2))
+    ortak = s1 & s2
+    pay = len(ortak) / max(1, min(len(s1), len(s2)))
+    return (len(ortak) >= 8 and pay >= 0.6) or (pay >= 0.8 and any(re.search(r"\d\d", s) for s in ortak))
+
+
+def eleme_nedeni(db, urun, simdi, eski=None):
+    """Kanala yazılmaması gereken ürünün nedeni, yoksa None.
+
+    eski verilirse (tek ürünlük mesaj) aynı markanın fiyatı aynı biçimde inen benzer ürünü de aranır.
+    """
     if urun["ad"].startswith("Genel Markalar "):
         return "markasız ürün"
     for e in urun.get("etiket", []):
@@ -925,8 +940,13 @@ def eleme_nedeni(db, urun, simdi):
     kimlik = (urun["ad"], urun["fiyat"], urlsplit(urun["url"]).netloc)
     for liste, in db.execute("SELECT liste FROM gonderi WHERE zaman > ? AND bitti != 1"
                              " AND no IN (SELECT no FROM gonderi_urun WHERE yeni=?)", (simdi - YINELEME, urun["fiyat"])):
-        if any((u["ad"], u["fiyat"], urlsplit(u["url"]).netloc) == kimlik for u, *_ in json.loads(liste)):
+        giden = json.loads(liste)
+        if any((u["ad"], u["fiyat"], urlsplit(u["url"]).netloc) == kimlik for u, *_ in giden):
             return "aynı ürün az önce gitti"  # mağazada aynı ürünün birkaç ilanı olabiliyor
+        u, u_eski, _ = giden[0]
+        if (len(giden) == 1 and (u_eski, u["fiyat"], marka(u)) == (eski, urun["fiyat"], marka(urun))
+                and urun_markasi(u) == urun_markasi(urun) and benzer(u["ad"], urun["ad"])):
+            return "benzeri az önce gitti"
     return None
 
 
@@ -1160,8 +1180,18 @@ def tur(db, kategoriler, gonder, duzenle=None):
             except Exception as hata:  # mesaj gitti; hata yukarı çıkarsa aynı mesaj yeniden gönderilir
                 yaz(f"Mesaj izlenemeyecek: {hata}")
 
+    def elenir(u, eski=None):
+        nonlocal elenen
+        neden = eleme_nedeni(db, u, time.time(), eski)
+        if neden:
+            yaz(f"Elendi ({neden}): {u['ad'][:60]}, {tl(u['fiyat'])}")
+            elenen += 1
+        return neden
+
     def tek_gonder(*a):
         nonlocal gonderilen
+        if elenir(*a[:2]):
+            return
         if gonderilen >= TUR_MESAJ_SINIRI:
             raise MesajSiniri
         satis_bilgisi_ekle(a[0])
@@ -1220,11 +1250,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
                 bekleyeni_guncelle(db, sku, urun["fiyat"])
 
             def isle(u, eski, oran):
-                nonlocal elenen
-                neden = eleme_nedeni(db, u, time.time())
-                if neden:
-                    yaz(f"Elendi ({neden}): {u['ad'][:60]}, {tl(u['fiyat'])}")
-                    elenen += 1
+                if elenir(u):
                     return
                 u["sku"] = sku
                 gecmisi_ekle(db, sku, u, time.time())

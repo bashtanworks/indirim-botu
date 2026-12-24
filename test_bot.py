@@ -692,6 +692,24 @@ class FiyatTesti(unittest.TestCase):
         self.assertIsNone(neden(simdi=1e9 + 86400))
         self.db.execute("UPDATE gonderi SET bitti=1"); self.assertIsNone(neden())   # öbür ilanın indirimi bitmişse bu haber verilir
 
+    def test_benzer_ilan(self):
+        """Kanala arka arkaya gelen dört Tarçın ilanı (24.12.2026): yalnızca ilki gitmeli."""
+        T = ["TARÇIN 10.1 İnç HD IPS Tablet 4 GB RAM 32 GB Hafıza 4G SIM Kart Destekli 8000 mAh Android 12 Klavye Mouse Kılıf ve Kalem",
+             'TARÇIN Hellopad 10.1" Andoroid Tablet 4 GB Ram 32 GB Hafıza Klavyeli Kılıf + Bluetooth Mouse + Kalem Hediyeli',
+             'TARÇIN Hellopad 10.1" Andoroid Tablet 4 GB Ram 32 GB Hafıza Klavyeli Kılıf + Bluetooth Mouse + Kalem']
+        for a, b, beklenen in ((T[0], T[1], True), (T[1], T[2], True), ("Apple iPhone 16 128GB Beyaz", "Apple iPhone 16 128GB Siyah", True),
+                               ("Defacto Erkek Suni Deri Cüzdan", "Defacto Erkek Suni Deri Kemer", False), ("Sinbo Kettle", "Sinbo Blender", False),
+                               ("Defacto Erkek 5'li Patik Çorap", "Defacto Erkek 5'li Soket Çorap", False),
+                               ("Philips Airfryer XXL 7.3 L HD9880", "Philips 5000 Serisi Buharlı Ütü DST5030", False)):
+            with self.subTest(a=a, b=b): self.assertEqual(bot.benzer(a, b), beklenen)
+        don = self.bitis_kur(4); asil = bot.kategoriyi_cek
+        bot.kategoriyi_cek = lambda url: {s: {**x, "ad": ([T[0]] + T)[int(s)]} for s, x in asil(url).items()}
+        don({i: 1600 for i in range(3)}); don({3: 1600}); don()
+        self.assertEqual([a[0]["ad"] for a in self.giden], [T[0]])
+        don({i: 2000 for i in range(4)})
+        for _ in range(3): don(saat_sonra=12)                                      # zam kalıcı oldu
+        don({3: 1500}); self.assertEqual(len(self.giden), 2)                       # başka bir indirim yine gelir
+
     def test_eleme_turda(self):
         """Aynı adlı iki ilandan yalnızca biri gider, elenen sonraki turlarda da gönderilmez."""
         don = self.bitis_kur(2); asil = bot.kategoriyi_cek
