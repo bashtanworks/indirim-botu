@@ -61,7 +61,7 @@ ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki 
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
 KAMPANYA_SINIRI = 4      # aynı markadan bir turda bundan çok indirim çıkarsa hepsi tek mesajda toplanır
-KAMPANYA_LISTE = 10      # toplu mesajda açıkta duran ürün; kalanlar dokununca açılan bölümdedir
+KAMPANYA_LISTE = 10      # toplu mesajda ürün bundan çoksa her kategori dokununca açılan bir bölüm olur
 MESAJ_BOYU = 4000        # Telegram'ın sınırı 4096 karakter ve 100 biçim (bağlantı, kalın yazı…);
 MESAJ_BICIMI = 90        # sığmayan ürünler ikinci bir toplu mesajla gider
 KAMPANYA_ARA = 3600      # aynı markanın iki toplu mesajı arasındaki en kısa süre (saniye)
@@ -92,6 +92,36 @@ KONULAR = (
      r"|firin|mikrodalga|izgara|ekmek|waffle|pisiric|yogurt|misir|yumurta|dondurma|vakum|caydanlik|tencere|tava(-|$)|icecek", "mutfak"),
     (r"klima", "klima"), (r"isitici", "ısıtıcı"), (r"(^|-|/)utu", "ütü"),
 )
+ANA_KATEGORILER = {"erkekgiyim": "👕 Giyim", "ayakkabı": "👟 Ayakkabı", "mutfak": "🍳 Mutfak", "evaletleri": "🏠 Ev aletleri",
+                   "elektronik": "📱 Elektronik", "kişiselbakım": "🧴 Kişisel bakım"}
+KONU_KATEGORISI = {  # KONULAR'daki etiket: (ana kategori, alt kategorinin adı)
+    **{k: ("elektronik", ad) for k, ad in (("telefon", "Telefon"), ("tablet", "Tablet"), ("laptop", "Laptop"), ("bilgisayar", "Bilgisayar"),
+       ("monitör", "Monitör"), ("oyun", "Oyun"), ("televizyon", "Televizyon"), ("kulaklık", "Kulaklık"), ("akıllısaat", "Akıllı saat"))},
+    **{k: ("evaletleri", ad) for k, ad in (("süpürge", "Süpürge"), ("beyazeşya", "Beyaz eşya"), ("ısıtıcı", "Isıtıcı"), ("klima", "Klima"), ("ütü", "Ütü"))},
+    "saat": ("erkekgiyim", "Saat"), "parfüm": ("kişiselbakım", "Parfüm"),
+}
+ALT_KATEGORILER = {  # ana kategori: (etiket, alt kategorinin adı, ürün adında ya da sayfa adresinde aranan sözcükler)
+    "erkekgiyim": (
+        ("sweatshirt", "Sweatshirt", r"sweat|sweatshirt|hoodie|polar"), ("kazak", "Kazak", r"kazak|suveter|hirka|triko(?=$|-t-)"),
+        ("mont", "Mont ve kaban", r"mont|kaban|parka|palto|yagmurluk|trenckot|ruzgarlik|dis-giyim"), ("ceket", "Ceket", r"ceket|blazer"),
+        ("yelek", "Yelek", r"yelek"), ("jean", "Jean", r"(kot|denim|jean)-pantolon|jeans?"), ("eşofman", "Eşofman", r"esofman(-alti|-ustu|-takimi)?|jogger"),
+        ("pantolon", "Pantolon", r"pantolon|chino"), ("tişört", "Tişört", r"tisort|t-shirt|tshirt|tee"), ("gömlek", "Gömlek", r"gomle[kg]"),
+        ("şort", "Şort", r"sort|bermuda|mayo|(kot|spor|deniz)-sort"), ("çorap", "Çorap", r"cora[pb]|patik"),
+        ("içgiyim", "İç giyim", r"boxer|kulot|slip|atlet|pijama|ic-giyim|termal|iclik|fanila"), ("takımelbise", "Takım elbise", r"takim-elbise|smokin|kravat"),
+        ("şapka", "Şapka ve bere", r"sapka|bere|atki|eldiven|boyunluk"), ("çanta", "Çanta ve cüzdan", r"canta|cuzdan|kartlik"),
+        ("kemer", "Kemer", r"kemer"), ("takı", "Takı", r"bileklik|kolye|yuzuk|kupe|taki")),
+    "ayakkabı": (
+        ("bot", "Bot", r"bot|cizme|postal"), ("terlik", "Terlik", r"terlik|sandalet|panduf"),
+        ("sneaker", "Sneaker", r"sneaker|gunluk(-spor)?-ayakkabi|lifestyle"), ("klasik", "Klasik", r"loafer|oxford|makosen|klasik-ayakkabi"),
+        ("sporayakkabı", "Spor ayakkabı", r"(spor|kosu|basketbol|futbol|yuruyus|hali-?saha|tenis|antrenman)-ayakkabi|krampon|running|outdoor")),
+    "mutfak": (
+        ("kahve", "Kahve makinesi", r"kahve|kahve-makine|espresso|barista|cezve|nespresso"), ("çay", "Çay ve su ısıtıcı", r"cay|cayci|cay-makine|caydanlik|semaver|kettle|su-isitici"),
+        ("blender", "Blender ve mikser", r"blender|mikser|rondo|dograyici|smoothie|robotu|kiyma|cirpici|ogutucu|karistirici"), ("fritöz", "Fritöz", r"fritoz|airfryer|air-fryer"),
+        ("tost", "Tost ve ızgara", r"tost|izgara|waffle|ekmek-kizartma|grill"), ("tencere", "Tencere ve tava", r"tencere|tava|wok"),
+        ("fırın", "Fırın", r"firin|mikrodalga"), ("sıkacak", "Meyve sıkacağı", r"sikaca[kg]|juicer")),
+}
+ALT_ADLAR = {e: ad for alt in ALT_KATEGORILER.values() for e, ad, _ in alt} | {k: ad for k, (_, ad) in KONU_KATEGORISI.items()}
+KATEGORI_SATIRI = "(?m)^(?:" + "|".join(ANA_KATEGORILER.values()) + ").*$"
 GENEL_SAYFA = r"elektrikli-ev-aletleri(-x-c1104)?/?$|ev-aletleri-yasam"  # karışık sayfada etikete ürün adı karar verir
 KANAL_SAYFASI = "https://t.me/s/indirimfinder1?before="  # kanalın herkese açık sayfası; listeler ve ürün numarası buradan çıkarılır
 KANAL_MESAJI = "https://t.me/indirimfinder1/"
@@ -912,16 +942,46 @@ def marka(urun):
     return f"{urun_markasi(urun)} · {site}"
 
 
+def adres_yazisi(ad):
+    """Ürün adını sayfa adreslerindeki gibi yazar: "Kısa Çorap" için "kisa-corap"."""
+    return re.sub(r"[^a-z0-9]+", "-", ad.replace("İ", "i").replace("I", "ı").lower().translate(str.maketrans("çğıöşü", "cgiosu"))).strip("-")
+
+
+def alt_kategori(ana, *kaynaklar):
+    """Alt kategorinin etiketi: kaynaklardan (ürün adı, sayfa adresi) ilk sonuç vereninkinde en sonda geçen tür, yoksa None.
+
+    Türkçede ürünün türü adın sonunda durur: "Gömlek Yaka Kot Ceket" cekettir.
+    """
+    for kaynak in kaynaklar:
+        yazi = re.sub(r"(gomlek|polo|ceket)-yaka", "", kaynak)
+        bulunan = [(m.end(1), -m.start(1), etiket) for etiket, _, kalip in ALT_KATEGORILER.get(ana, ())
+                   for m in re.finditer(rf"(?<![a-z0-9])({kalip})(l[ae]r)?(s?[iu])?(?![a-z0-9])", yazi)]
+        if bulunan:
+            return max(bulunan)[2]
+    return None
+
+
+def kategori_satiri(etiketler):
+    """Etiketlerden "👕 Giyim › Sweatshirt" satırı; kategori belli değilse boş yazı."""
+    konular = re.findall(r"#(\w+)", " ".join(e for e in etiketler if e[0] == "#"))
+    ana = next((k if k in ANA_KATEGORILER else KONU_KATEGORISI[k][0] for k in konular if k in ANA_KATEGORILER or k in KONU_KATEGORISI), None)
+    alt = next((ALT_ADLAR[k] for k in konular if k in ALT_ADLAR), None)
+    return ANA_KATEGORILER[ana] + (f" › {alt}" if alt else "") if ana else ""
+
+
 def konu_etiketi(adres, urun):
-    """Mesajın altına yazılacak etiketler: "#telefon #apple"."""
+    """Mesajın altına yazılacak etiketler: "#elektronik #telefon #apple"."""
     aranan, konu = adres, "evaletleri"
     if re.search(GENEL_SAYFA, adres):
-        ad = urun["ad"].replace("İ", "i").replace("I", "ı").lower().translate(str.maketrans("çğıöşü", "cgiosu"))
-        aranan = re.sub(r"[^a-z0-9]+", "-", ad) + "-"
+        aranan = adres_yazisi(urun["ad"]) + "-"
     for kalip, k in KONULAR:
         if re.search(kalip, aranan):
             konu = k
             break
+    if konu in KONU_KATEGORISI:
+        konu = f"{KONU_KATEGORISI[konu][0]} {konu}"
+    elif " " not in konu:
+        konu += " " + (alt_kategori(konu, adres_yazisi(urun["ad"]), adres_yazisi(urlsplit(adres).path)) or "")
     site = SITELER[urlsplit(urun["url"]).netloc][0]
     ad = site if site in TEK_MARKA else urun_markasi(urun)
     if ad in MARKALAR.values() or ad in TEK_MARKA:
@@ -1158,14 +1218,18 @@ def mesaj_urunleri(govde):
     metin = re.sub(rf"^({RAKAM}|[–\s])+", "", metin)
     bitti, urunler = metin.startswith("⛔"), []
     baglantilar = re.findall(r'(?s)<a href="(https://[^"]+)"[^>]*>(.*?)</a>(.*?)(?=<a href="https://|$)', govde)
+    # Kategori satırı tek ürünlü mesajda başlığın altında, toplu mesajda o kategorinin ürünlerinin üstündedir; eski mesajda etiketten bulunur.
+    ilk_ek = duz_yazi(govde[:govde.find('<a href="https://')])
+    kategori = (re.findall(KATEGORI_SATIRI, ilk_ek) or [kategori_satiri(re.findall(r"#\w+", metin))])[-1]
     for i, (url, ad, ek) in enumerate(baglantilar):
         ad, ek = duz_yazi(ad), duz_yazi(ek)
+        kategori, sonraki = re.sub(r" \(\d+\)$", "", kategori), (re.findall(KATEGORI_SATIRI, ek) or [kategori])[-1]
         if len(baglantilar) == 1 and not re.match(r"\S+ (\d+ üründe indirim|Kampanya bitti)", metin):
             # tek ürünlük mesaj: ilk satır başlık, ikincisi ürünün adı
             ek = metin
-            ad = [s for s in ek.splitlines() if s.strip()][1:2]
+            ad = [s for s in re.sub(KATEGORI_SATIRI, "", ek).splitlines() if s.strip()][1:2]
             ad = ad[0] if ad else ""
-        cift = re.search(r"([\d.,]+) TL\s*→\s*([\d.,]+) TL", ek)
+        cift = re.search(r"([\d.,]+)(?: TL)?\s*→\s*([\d.,]+) TL", ek)
         tek = re.search(r"([\d.,]+) TL \(%(\d+)\)", ek)
         if cift:
             eski, yeni = map(tl_oku, cift.groups())
@@ -1173,10 +1237,11 @@ def mesaj_urunleri(govde):
         elif tek:
             eski, yeni, oran = None, tl_oku(tek.group(1)), int(tek.group(2))
         else:
-            continue
+            oran = 0
         if oran > 0:
             urunler.append({"ad": ad, "url": html.unescape(url), "eski": eski, "fiyat": yeni, "oran": oran, "bitti": bitti,
-                            "sira": siralar[0] + i if siralar else None})
+                            "sira": siralar[0] + i if siralar else None, "kategori": kategori})
+        kategori = sonraki
     return urunler
 
 
@@ -1246,9 +1311,9 @@ def gunun_sirasi(db):
 
 
 def liste_satirlari(urunler):
-    """Listedeki ürünler; numarası olanın yanındaki "No 55" kanaldaki mesajını açar."""
+    """Listedeki ürünler, başlarında kategorisinin simgesiyle; numarası olanın yanındaki "No 55" kanaldaki mesajını açar."""
     return "".join(
-        f"{no}. <a href=\"{html.escape(u['url'])}\">{html.escape(u['ad'] if len(u['ad']) <= 70 else u['ad'][:69].rstrip() + '…')}</a>\n"
+        f"{no}. {(u.get('kategori') or '').split(' ')[0]}".rstrip() + f" <a href=\"{html.escape(u['url'])}\">{html.escape(u['ad'] if len(u['ad']) <= 70 else u['ad'][:69].rstrip() + '…')}</a>\n"
         + (f"<s>{tl(u['eski'])}</s> → " if u["eski"] else "") + f"<b>{tl(u['fiyat'])}</b> (%{u['oran']})"
         + (f" · <a href=\"{KANAL_MESAJI}{u['mesaj']}\">No {u['sira']}</a>" if u.get("sira") else "")
         + (" · ⛔ bitti" if u["bitti"] else "") + "\n" for no, u in enumerate(urunler, 1))
@@ -1371,8 +1436,9 @@ def mesaj_siralari(metin):
 def mesaj_metni(urun, eski, oran):
     etiketler = urun.get("etiket", [])
     return (
-        f"{sira_basligi(urun)}{'🔥' if oran >= ALEV else '📉'} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
-        f"<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
+        f"{sira_basligi(urun)}{'🔥' if oran >= ALEV else '📉'} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
+        + "".join(f"{k}\n" for k in (kategori_satiri(etiketler),) if k) +
+        f"\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
         f"💰 {tl(round(eski - urun['fiyat']))} daha ucuz\n"
         + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
@@ -1389,24 +1455,28 @@ def sira_basligi(urun):
 
 def bitti_metni(urun, eski, son):
     etiket = "".join(f"\n{e}\n" for e in urun.get("etiket", []) if e[0] == "#")
-    return (f"{sira_basligi(urun)}⛔ <b>İndirim bitti</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n\n"
-            f"<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
+    return (f"{sira_basligi(urun)}⛔ <b>İndirim bitti</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
+            + "".join(f"{k}\n" for k in (kategori_satiri(urun.get("etiket", [])),) if k) +
+            f"\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
             f"Fiyatı şimdi <b>{tl(son)}</b>\n<s>{tl(eski)} → {tl(urun['fiyat'])}</s>\n{etiket}")
 
 
 def tekil_urunler(liste):
-    """Listedeki ürünler {(ad, eski, yeni): (adres, oran)}; renkleri ayrı olan aynı ürün bir kez."""
-    urunler = {}
+    """Listedeki ürünler {(ad, eski, yeni): (adres, oran, kategori)}, kategori kategori; renkleri ayrı olan aynı ürün bir kez."""
+    gruplar, urunler = {}, {}
     for urun, eski, oran in liste:
         ad = re.sub(r"\s*\([^()]*\)$", "", urun["ad"]) or urun["ad"]
-        urunler.setdefault((ad, eski, urun["fiyat"]), (urun["url"], int(oran)))
+        gruplar.setdefault(kategori_satiri(urun.get("etiket", [])), {}).setdefault((ad, eski, urun["fiyat"]), (urun["url"], int(oran)))
+    for kategori, grup in sorted(gruplar.items(), key=lambda g: -len(g[1])):  # ürünü çok olan kategori önce
+        for anahtar, deger in grup.items():
+            urunler.setdefault(anahtar, (*deger, kategori))
     return urunler
 
 
 def kampanya_metni(liste, bitti=False, sira=None):
     """liste: en yüksek indirimden başlayarak (urun, eski, oran). sira: ilk ürünün o günkü numarası, yoksa üründen alınır.
 
-    İlk ürünler açıkta durur, kalanlar dokununca açılan bölüme yazılır.
+    Ürünler kategorilere ayrılır; ürün çoksa her kategori dokununca açılan bir bölüm olur.
     """
     urunler, sira = tekil_urunler(liste), sira or liste[0][0].get("sira")
 
@@ -1414,20 +1484,22 @@ def kampanya_metni(liste, bitti=False, sira=None):
         kisa = ad if len(ad) <= boy else ad[:boy - 1].rstrip() + "…"
         return f"<a href=\"{html.escape(url)}\">{html.escape(kisa)}</a>"
 
-    satirlar = [(f"{no}. {baglanti(url, ad, 60)}\n<s>{tl(eski)}</s> → <b>{tl(yeni)}</b> (%{oran})\n"
-                 if i < KAMPANYA_LISTE else f"{no}. {baglanti(url, ad, 45)} {tl(yeni)} (%{oran})")
-                for i, (no, ((ad, eski, yeni), (url, oran))) in enumerate(enumerate(urunler.items(), sira or 1))]
-    acik, kapali = satirlar[:KAMPANYA_LISTE], satirlar[KAMPANYA_LISTE:]
-    en_cok, en_az = int(liste[0][2]), int(liste[-1][2])
+    gruplar, uzun = {}, len(urunler) > KAMPANYA_LISTE
+    for no, ((ad, eski, yeni), (url, oran, kategori)) in enumerate(urunler.items(), sira or 1):
+        gruplar.setdefault(kategori, []).append(
+            f"{no}. {baglanti(url, ad, 40)} {tl(eski).removesuffix(' TL')} → {tl(yeni)} (%{oran})\n" if uzun
+            else f"{no}. {baglanti(url, ad, 60)}\n<s>{tl(eski)}</s> → <b>{tl(yeni)}</b> (%{oran})\n")
+    en_cok, en_az = (int(f(oran for *_, oran in liste)) for f in (max, min))
     konular = dict.fromkeys(k for urun, *_ in liste for e in urun.get("etiket", []) if e[0] == "#" for k in e.split())
     ad = html.escape(marka(liste[0][0]))
     return ((emoji_sayi(sira) + (f"–{emoji_sayi(sira + len(urunler) - 1)}" if len(urunler) > 1 else "") + "\n" if sira else "")
             + (f"⛔ <b>Kampanya bitti</b> · {ad}\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n" if bitti else
              f"{'🔥' if en_cok >= ALEV else '📉'} <b>{len(urunler)} üründe indirim</b> · {ad}\n")
             + ("" if bitti else f"%{en_az} ile %{en_cok} arası\n\n" if en_az != en_cok else f"Hepsinde %{en_cok}\n\n")
-            + "\n".join(acik)
-            + (f"\n<blockquote expandable><b>➕ {len(kapali)} ürün daha, görmek için dokun</b>\n"
-               + "\n".join(kapali) + "</blockquote>\n" if kapali else "")
+            + ("👇 Görmek istediğin kategoriye dokun\n\n" if uzun and len(gruplar) > 1 else "")
+            + "\n".join((f"<b>{kategori}</b> ({len(satirlar)})\n" if kategori else "")
+                        + (f"<blockquote expandable>{''.join(satirlar).rstrip()}</blockquote>\n" if uzun else "".join(satirlar))
+                        for kategori, satirlar in gruplar.items())
             + (f"\n{' '.join(konular)}\n" if konular else "")
             + "\n<i>Fiyatlar değişebilir.</i>")
 
@@ -1438,8 +1510,8 @@ def kampanya_bol(liste):
     while liste:
         adet = len(liste)
         while adet > 1:
-            metin = kampanya_metni(liste[:adet], sira=1000)  # numaralar gönderilirken belli olur, en uzun haline yer ayrılır
-            duz = html.unescape(re.sub(r"<[^>]+>", "", metin))
+            metin = kampanya_metni(liste[:adet], True, 1000)  # numara ve "bitti" yazısı sonradan eklenir, en uzun haline yer ayrılır
+            duz = duz_yazi(metin)
             if len(duz.encode("utf-16-le")) // 2 <= MESAJ_BOYU and len(re.findall(r"<[a-z]|(?<!&)#", metin)) <= MESAJ_BICIMI:
                 break
             adet -= max(1, adet // 20)

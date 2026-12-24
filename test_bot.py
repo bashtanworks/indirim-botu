@@ -439,7 +439,7 @@ class FiyatTesti(unittest.TestCase):
         fiyat[21], fiyat[22] = 100, 40
         self.assertEqual(don(), [])
         g = don(dakika=45)                                       # beklerken biten indirim gitmez
-        self.assertEqual([(u["fiyat"], e, u["etiket"]) for u, e, _ in g], [(40, 100, ["e22", "#erkekgiyim #koton"]), (50, 100, ["e20", "#erkekgiyim #koton"])])
+        self.assertEqual([(u["fiyat"], e, u["etiket"]) for u, e, _ in g], [(40, 100, ["e22", "#erkekgiyim #kazak #koton"]), (50, 100, ["e20", "#erkekgiyim #kazak #koton"])])
         fiyat[21] = 50
         self.assertEqual(len(don()), 1)                          # yeniden inince haber verilir
 
@@ -478,9 +478,9 @@ class FiyatTesti(unittest.TestCase):
         liste = [(u(f"DEFACTO Kazak <{i}>", 60, i), 100, 40.0) for i in range(12)] + [(u("Defacto Mont", 88, 99), 100, 12.0)]
         m = bot.kampanya_metni(liste)
         self.assertTrue(m.startswith("🔥 <b>13 üründe indirim</b> · DeFacto · Trendyol\n%12 ile %40 arası\n"))
-        self.assertIn("&lt;9&gt;", m); self.assertEqual(m.count("</b> (%"), 10)
-        self.assertIn('\n<blockquote expandable><b>➕ 3 ürün daha, görmek için dokun</b>\n11. <a href="https://www.trendyol.com/x-p-10">DEFACTO Kazak &lt;10&gt;</a> 60 TL (%40)\n', m)
-        self.assertIn("13. <a href=\"https://www.trendyol.com/x-p-99\">Defacto Mont</a> 88 TL (%12)</blockquote>\n", m)
+        self.assertIn("&lt;9&gt;", m); self.assertEqual((m.count("</b> (%"), m.count("<blockquote expandable>")), (0, 1))
+        self.assertIn('\n11. <a href="https://www.trendyol.com/x-p-10">DEFACTO Kazak &lt;10&gt;</a> 100 → 60 TL (%40)\n', m)
+        self.assertIn("13. <a href=\"https://www.trendyol.com/x-p-99\">Defacto Mont</a> 100 → 88 TL (%12)</blockquote>\n", m)
         self.assertNotIn("blockquote", bot.kampanya_metni(liste[:10]))
         renkler = [(u(f"Kazak ({r})", 60, r), 100, 40.0) for r in ("mavi", "kırmızı")] + liste[:4]
         self.assertIn("<b>5 üründe indirim</b>", bot.kampanya_metni(renkler))   # sayı, listede görünenle aynı
@@ -492,7 +492,7 @@ class FiyatTesti(unittest.TestCase):
             self.assertEqual(len(parcalar) == 1, adet == 48)
             for p in parcalar:
                 m = bot.kampanya_metni(p, bitti=True)
-                self.assertLess(len(bot.re.sub("<[^>]+>", "", m).encode("utf-16-le")) // 2, 4096)   # Telegram sınırları
+                self.assertLess(len(bot.duz_yazi(m).encode("utf-16-le")) // 2, 4096)   # Telegram sınırları
                 self.assertLessEqual(len(bot.re.findall("<[a-z]", m)), 100)
                 for x, *_ in p: self.assertIn(x["url"] + '"', m)
 
@@ -538,21 +538,61 @@ class FiyatTesti(unittest.TestCase):
     def test_konu_etiketi(self):
         t = "https://www.trendyol.com/"
         def e(adres, ad): return bot.konu_etiketi(adres, {"ad": ad, "url": t + "x-p-1"})
-        self.assertEqual(e(t + "iphone-ios-cep-telefonlari-x-c164462", "Apple iPhone 17"), "#telefon #apple")
+        self.assertEqual(e(t + "iphone-ios-cep-telefonlari-x-c164462", "Apple iPhone 17"), "#elektronik #telefon #apple")
         self.assertEqual(e(t + "nike-erkek-ayakkabi-x-b44-g2-c114", "Nike Air"), "#ayakkabı #nike")
+        self.assertEqual(e(t + "nike-erkek-ayakkabi-x-b44-g2-c114", "Nike Air Max Erkek Koşu Ayakkabısı"), "#ayakkabı #sporayakkabı #nike")
+        self.assertEqual(e(t + "koton-erkek-kazak-x-b38-g2-c1092", "Koton Basic"), "#erkekgiyim #kazak #koton")
         self.assertEqual(e(t + "new-balance-erkek-ayakkabi-x-b128-g2-c114", "New Balance 530"), "#ayakkabı #newbalance")
-        self.assertEqual(e(t + "pull-bear-erkek-mont-x-b592-g2-c118", "Pull & Bear Mont"), "#erkekgiyim #pullbear")
-        self.assertEqual(e(t + "su-isitici-kettle-x-c101508", "Arzum Kettle"), "#mutfak")
+        self.assertEqual(e(t + "pull-bear-erkek-mont-x-b592-g2-c118", "Pull & Bear Mont"), "#erkekgiyim #mont #pullbear")
+        self.assertEqual(e(t + "su-isitici-kettle-x-c101508", "Arzum Kettle"), "#mutfak #çay")
         genel = t + "elektrikli-ev-aletleri-x-c1104"  # karışık sayfada ürün adına bakılır
         self.assertEqual([e(genel, a) for a in ("Fakir Dikey SÜPÜRGE", "Sinbo SU ISITICISI", "Kumtel Isıtıcı", "Vestel Vantilatör")],
-                         ["#süpürge", "#mutfak", "#ısıtıcı", "#evaletleri #vestel"])
-        belirsiz = [x[0] for x in bot.kategorileri_oku(10) if "#evaletleri" in e(bot.sayfa_adresi(x[0], 1), "?")
+                         ["#evaletleri #süpürge", "#mutfak #çay", "#evaletleri #ısıtıcı", "#evaletleri #vestel"])
+        belirsiz = [x[0] for x in bot.kategorileri_oku(10) if bot.re.fullmatch("#evaletleri( #vestel)?", e(bot.sayfa_adresi(x[0], 1), "?"))
                     and not bot.re.search(bot.GENEL_SAYFA, bot.sayfa_adresi(x[0], 1).rstrip("/"))]
         self.assertEqual(belirsiz, [])  # listeye eklenen her kategorinin etiketi olmalı
         u = {"ad": "Nike Air", "url": t + "x-p-1", "fiyat": 80, "etiket": ["⭐ 4,5", "#ayakkabı #nike", "🧺 5 kişi"]}
         self.assertIn("⭐ 4,5\n🧺 5 kişi\n\n#ayakkabı #nike\n\n<i>Fiyat", bot.mesaj_metni(u, 100, 20))
         v = {**u, "etiket": ["#erkekgiyim #nike"], "ad": "Nike Mont"}
         self.assertIn("\n#ayakkabı #nike #erkekgiyim\n", bot.kampanya_metni([(u, 100, 20.0), (v, 100, 20.0)]))
+
+    def test_kategori(self):
+        def k(ana, ad, adres=""): return bot.alt_kategori(ana, bot.adres_yazisi(ad), adres)
+        G, A, M = "erkekgiyim", "ayakkabı", "mutfak"
+        for ana, ad, beklenen in (
+                (G, "Koton Uzun Kollu Üç İplik Şardonlu Bisiklet Yaka Baskılı Sweatshirt", "sweatshirt"), (G, "Defacto Slim Fit Polo Yaka Triko Kazak", "kazak"), (G, "Mavi Gömlek Yaka Kot Ceket", "ceket"),
+                (G, "Skinny Fit Erkek Jean Pantolon", "jean"), (G, "Kargo Pantolon", "pantolon"), (G, "Calvin Klein Jeans Beyaz Erkek T-Shirt LV04", "tişört"), (G, "2'li Takım Sweatshirt Eşofman Altı", "eşofman"),
+                (G, "Erkek 7'li Pamuklu Patik Çorabı", "çorap"), (G, "ŞİŞME MONT", "mont"), (G, "Suni Deri Kemer", "kemer"), (G, "Şişme Mont Gömlek Yaka Cepli", "mont"), (G, "Erkek Dokuma Bere", "şapka"), (G, "Kısa Kollu Basic", None), (G, "Takım", None),
+                (A, "Nike Halı Saha Ayakkabısı", "sporayakkabı"), (A, "New Balance Günlük Spor Ayakkabısı", "sneaker"), (A, "Hakiki Deri Bot", "bot"), (A, "adidas TERREX", None),
+                (M, "Bosch Filtre Kahve Makinesi", "kahve"), (M, "Emsan Paslanmaz Çelik Kettle", "çay"), (M, "Düdüklü Tencere Seti", "tencere"), (M, "Yoğurt Yapma Makinesi", None), ("evaletleri", "Vantilatör", None)):
+            self.assertEqual(k(ana, ad), beklenen, ad)
+        self.assertEqual(k(G, "Basic Regular Fit", "koton-erkek-kazak"), "kazak")   # ad yetmezse sayfa adresi
+        self.assertEqual(k(G, "Triko Kazak", "koton-erkek-mont"), "kazak")          # ad önce gelir
+        s = bot.kategori_satiri
+        self.assertEqual([s(["⭐ 4,5", "#erkekgiyim #kazak #koton"]), s(["#telefon #apple"]), s(["#mutfak"]), s(["#erkekgiyim #koton"]), s(["⭐ 4"]), s([])],
+                         ["👕 Giyim › Kazak", "📱 Elektronik › Telefon", "🍳 Mutfak", "👕 Giyim", "", ""])
+        self.assertEqual([k for _, k in bot.KONULAR if not s(["#" + k.replace(" ", " #")])], [])           # her etiketin kategorisi var
+        etiketler = [e for alt in bot.ALT_KATEGORILER.values() for e, *_ in alt] + [*bot.KONU_KATEGORISI] + [*bot.ANA_KATEGORILER]
+        self.assertEqual(len(etiketler), len(set(etiketler)))                        # aynı etiket iki kategoride olmasın
+
+    def test_kategorili_mesajlar(self):
+        def u(no, ad, etiket, fiyat=60.0): return {"ad": ad, "url": f"https://www.trendyol.com/x-p-{no}", "fiyat": fiyat, "etiket": ["⭐ 4,5 (20 değerlendirme)", etiket]}
+        def oku(m): return [(x["ad"], x["eski"], x["fiyat"], x["sira"], x["kategori"]) for x in bot.mesaj_urunleri(self.kanal_govdesi(m))]
+        a = {**u(1, "Koton Kazak", "#erkekgiyim #kazak #koton"), "sira": 7}
+        self.assertTrue(bot.mesaj_metni(a, 100, 40).startswith("7️⃣ 🔥 <b>%40 indirim</b> · Trendyol\n👕 Giyim › Kazak\n\n<a "))
+        for m in (bot.mesaj_metni(a, 100, 40), bot.bitti_metni(a, 100, 100)): self.assertEqual(oku(m), [("Koton Kazak", 100.0, 60.0, 7, "👕 Giyim › Kazak")])
+        self.assertEqual(oku(bot.mesaj_metni({**a, "etiket": ["#mutfak #kahve"]}, 100, 40).replace("🍳 Mutfak › Kahve makinesi\n", ""))[0][4], "🍳 Mutfak › Kahve makinesi")  # eski mesaj
+        for adet in (2, 6):                                                          # az üründe satırlar açıkta, çoksa kategori kategori kapalı
+            liste = [(u(i, f"Defacto Mont {i}", "#erkekgiyim #mont #defacto", 50.0 + i), 100.0, 50.0 - i) for i in range(adet)]
+            liste += [(u(20 + i, f"Defacto Çorap {i}", "#erkekgiyim #çorap #defacto", 60.0 + i), 100.0, 40.0 - i) for i in range(adet + 1)]
+            liste[0][0]["sira"] = 11; m = bot.kampanya_metni(liste)
+            self.assertEqual(m.count("<blockquote expandable>"), 2 if adet == 6 else 0); self.assertIn(f"%{41 - adet - 1} ile %50 arası", m)
+            self.assertLess(m.index(f"<b>👕 Giyim › Çorap</b> ({adet + 1})"), m.index(f"<b>👕 Giyim › Mont ve kaban</b> ({adet})"))
+            self.assertEqual(oku(m), [(f"Defacto Çorap {i}", 100.0, 60.0 + i, 11 + i, "👕 Giyim › Çorap") for i in range(adet + 1)]
+                             + [(f"Defacto Mont {i}", 100.0, 50.0 + i, 12 + adet + i, "👕 Giyim › Mont ve kaban") for i in range(adet)])
+        def x(ad, oran, kategori): return {"ad": ad, "url": "https://x.com/" + ad, "eski": 10.0, "fiyat": 5.0, "oran": oran, "bitti": False, "kategori": kategori}
+        s = bot.duz_yazi(bot.saatlik_metni(bot.datetime(2026, 8, 3, 9), bot.datetime(2026, 8, 3, 10), [x("A", 90, "🍳 Mutfak"), x("B", 20, "👕 Giyim › Mont ve kaban"), x("C", 30, "👕 Giyim › Kazak"), x("D", 10, "")]))
+        self.assertEqual(bot.re.findall(r"(?m)^\d\. .*$", s), ["1. 🍳 A", "2. 👕 C", "3. 👕 B", "4. D"])   # sıra yalnızca indirime göre
 
     def test_magazalar(self):
         """Her mağazanın sayfasından alınmış küçük örnekler: doğru fiyat, tükenen ve izlenmeyen ürün yok."""
@@ -570,7 +610,7 @@ class FiyatTesti(unittest.TestCase):
         r = oku("https://www.lcw.com/erkek-triko-t-8000003", f"x=[{lcw(1)},{lcw(2, sepet=599.99)},{lcw(3, stok=0)}]")
         self.assertEqual(ozet(r), [("1", "Erkek Kazak", 1199.99, False), ("2", "Erkek Kazak", 599.99, True)])
         self.assertEqual(bot.marka(r["www.lcw.com:1"]), "LC Waikiki")
-        self.assertEqual(bot.konu_etiketi("https://www.lcw.com/erkek-triko-t-8000003", r["www.lcw.com:1"]), "#erkekgiyim #lcwaikiki")
+        self.assertEqual(bot.konu_etiketi("https://www.lcw.com/erkek-triko-t-8000003", r["www.lcw.com:1"]), "#erkekgiyim #kazak #lcwaikiki")
 
         renkler = [{"name": "Erkek  Siyah Mont", "url": "/p/mont-7", "price": "1899,90 TL", "specialPrice": "0,00 TL", "hasSpecialPrice": False},
                    {"name": "Erkek Mavi Mont", "url": "/p/mont-8", "price": "1899,90 TL", "specialPrice": "999,95 TL", "hasSpecialPrice": True}]
@@ -591,7 +631,7 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(ozet(r), [("1", "Loft Mont", 1649.95, False), ("2", "Loft Mont", 1649.95, True)])
         self.assertEqual(bot.marka(r["www.boyner.com.tr:1"]), "Boyner")  # kampanya mağaza genelinde toplanır
         self.assertEqual(bot.konu_etiketi("https://www.boyner.com.tr/erkek-mont-x-g3730-c23896554",
-                                          {**r["www.boyner.com.tr:1"], "ad": "Nike Mont"}), "#erkekgiyim #nike")
+                                          {**r["www.boyner.com.tr:1"], "ad": "Nike Mont"}), "#erkekgiyim #mont #nike")
 
         k = "https://www.karaca.com/urun/"
         liste = {"@type": "ItemList", "itemListElement": [{"item": {"name": f"Karaca {a}", "url": k + a, "offers": {
@@ -879,7 +919,7 @@ class FiyatTesti(unittest.TestCase):
                          [("Apple iPhone", 162999.0, 149650.0, 8, False)])           # eski biçim: bağlantı en sonda
         toplu = [({"ad": f"Defacto {i} Çorap", "url": f"https://www.trendyol.com/x-p-{i}", "fiyat": 100.0 + i}, 400.0, (300 - i) / 4) for i in range(14)]
         sonuc = oku(bot.kampanya_metni(toplu))
-        self.assertEqual((len(sonuc), sonuc[0], sonuc[13]), (14, ("Defacto 0 Çorap", 400.0, 100.0, 75, False), ("Defacto 13 Çorap", None, 113.0, 71, False)))
+        self.assertEqual((len(sonuc), sonuc[0], sonuc[13]), (14, ("Defacto 0 Çorap", 400.0, 100.0, 75, False), ("Defacto 13 Çorap", 400.0, 113.0, 71, False)))
         self.assertTrue(oku(bot.kampanya_metni(toplu, True))[0][4])
         t = {"ad": "Luna", "magaza": "COSA", "url": "https://cosauniform.com/products/l?variant=7", "stok": True, "fiyat": 1900.0, "liste": 0, "secim": [("Beden", "M")]}
         self.assertEqual(oku(bot.takip_metni(t, True, 2000.0)), [("Luna", 2000.0, 1900.0, 5, False)])
@@ -937,7 +977,7 @@ class FiyatTesti(unittest.TestCase):
         liste = [({"ad": f"Mont {i}", "url": f"https://www.trendyol.com/x-p-{i}", "fiyat": 60.0 + i}, 100.0, 40.0 - i) for i in range(12)]
         self.assertTrue(bot.kampanya_metni(liste).startswith("🔥 <b>12 üründe"))   # numarasız eski mesaj
         liste[0][0]["sira"] = 9; m = bot.kampanya_metni(liste)
-        self.assertTrue(m.startswith("9️⃣–2️⃣0️⃣\n🔥 <b>12 üründe")); self.assertIn("\n9. <a", m); self.assertIn("\n20. <a", m); self.assertEqual(m.count("</b> (%"), 10)
+        self.assertTrue(m.startswith("9️⃣–2️⃣0️⃣\n🔥 <b>12 üründe")); self.assertIn(">9. <a", m); self.assertIn("\n20. <a", m)
         def oku(metin): return [(x["ad"], x["fiyat"], x["sira"], x["bitti"]) for x in bot.mesaj_urunleri(self.kanal_govdesi(metin))]
         self.assertEqual(oku(bot.mesaj_metni(u, 100, 40)), [("Mont", 60.0, 105, False)]); self.assertEqual(oku(bot.bitti_metni(u, 100, 100)), [("Mont", 60.0, 105, True)])
         self.assertEqual(oku(m), [(f"Mont {i}", 60.0 + i, 9 + i, False) for i in range(12)]); self.assertTrue(all(x[3] for x in oku(bot.kampanya_metni(liste, True))))
@@ -1075,12 +1115,12 @@ class FiyatTesti(unittest.TestCase):
         yol, g = istekler[1]
         self.assertEqual((yol, g["message_id"], len(g["reply_markup"]["inline_keyboard"][0])), ("editMessageText", 57, 1))
         self.assertNotIn("style", g["reply_markup"]["inline_keyboard"][0][0])   # biten indirimin düğmesi yeşil değil
-        self.assertEqual(g["text"], '⛔ <b>İndirim bitti</b> · Karaca\n\n<a href="https://www.karaca.com/urun/a">Kettle &lt;1&gt;</a>\n\n'
+        self.assertEqual(g["text"], '⛔ <b>İndirim bitti</b> · Karaca\n🍳 Mutfak\n\n<a href="https://www.karaca.com/urun/a">Kettle &lt;1&gt;</a>\n\n'
                          'Fiyatı şimdi <b>1.950 TL</b>\n<s>2.000 TL → 1.600 TL</s>\n\n#mutfak\n')
         bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1620.0, False)
         self.assertIn("%19 indirim", istekler[2][1]["text"]); self.assertIn("<b>1.620 TL</b>\n💰 380 TL", istekler[2][1]["text"])
         bot.mesaj_duzenle(a, 58, [(urun, 2000, 20.0)] * 6, 2000.0, True)
-        self.assertTrue(istekler[3][1]["text"].startswith("⛔ <b>Kampanya bitti</b> · Karaca\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n1. "))
+        self.assertTrue(istekler[3][1]["text"].startswith("⛔ <b>Kampanya bitti</b> · Karaca\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n<b>🍳 Mutfak</b> (1)\n1. "))
         self.assertNotIn("reply_markup", istekler[3][1])
         yanit[0] = b"bozuk"; self.assertIsNone(bot.mesaj_gonder(a, urun, 2000, 20.0))   # yanıt okunmasa da mesaj gitmiştir
         yanit[0] = "Bad Request: message is not modified"; bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1950.0, True)
