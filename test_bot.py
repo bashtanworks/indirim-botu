@@ -1,3 +1,4 @@
+import io
 import json
 import unittest
 import bot
@@ -177,10 +178,11 @@ class FiyatTesti(unittest.TestCase):
         s = ('"cardType":"PRODUCT","badges":{"unknownBadge":{"title":"Hızlı Satıcı","type":"FAST_SELLER"},'
              '"topRankingBadge":{"priority":true,"title":"3","type":"MOST_FAVOURITE"}},"url":"\\u002Fx\\u002Fy-p-7?b=1",'
              '"stripBadge":{"type":"FLASH_SALE","title":"Flaş ürün"},'
+             '"labels":{"topLabels":[{"label":{"name":"lowestPriceDuration","value":"14"}}]},'
              '"rating":{"average":4.504,"averageText":"4.5","totalCount":28816,"hasPhotos":true}'
-             '"cardType":"PRODUCT","url":"\\u002Fz-p-8","stripBadge":{"type":"TOP_VIEWED","title":"4","color":"x"},"rating":{"average":0,"totalCount":0}')
+             '"cardType":"PRODUCT","url":"\\u002Fz-p-8","label":{"name":"lowestPriceDuration","value":"0"},"stripBadge":{"type":"TOP_VIEWED","title":"4","color":"x"},"rating":{"average":0,"totalCount":0}')
         e = bot.trendyol_etiketleri(s)
-        self.assertEqual(e, {"7": ["❤️ En çok favorilenen 3. ürün", "⚡ Flaş ürün",
+        self.assertEqual(e, {"7": ["🔻 Son 14 günün en düşük fiyatı", "❤️ En çok favorilenen 3. ürün", "⚡ Flaş ürün",
                                    "⭐ 4,5 (28.816 değerlendirme)"], "8": ["👀 En çok gezilen 4. ürün"]})
         m = bot.mesaj_metni({"ad": "A", "url": "https://www.trendyol.com/x-p-7", "fiyat": 80,
                              "etiket": e["7"]}, 100, 20)
@@ -282,7 +284,7 @@ class FiyatTesti(unittest.TestCase):
         bot.kategoriyi_cek = lambda url: {
             str(i): {"ad": "x", "url": url, "fiyat": fiyat[0]} for i in range(30)}
         try:
-            k, g = [("https://www.koton.com/erkek-mont/", 10, 0, 0)], lambda *a: self.giden.append(a)
+            k, g = [("https://www.koton.com/erkek-mont/", 9, 0, 0)], lambda *a: self.giden.append(a)
             bot.tur(self.db, k, g)
             fiyat[0] = 50
             self.assertEqual(bot.tur(self.db, k, g), (1, 30, 0))
@@ -291,6 +293,80 @@ class FiyatTesti(unittest.TestCase):
             self.assertEqual(len(self.giden), 30)  # kalanlar gelir, tekrar olmaz
         finally:
             bot.kategoriyi_cek, bot.SAYFA_ARASI = eski, bekle
+
+    def kampanya_kur(self, en_az=10):
+        """Koton'da 30 ürün; fiyat[i] değiştirilip don() ile yeni tur döndürülür."""
+        fiyat, saat = {i: 100 for i in range(30)}, [1e9]
+        for ad, yeni in (("kategoriyi_cek", lambda url: {
+                str(i): {"ad": f"Kazak {i}", "url": f"https://www.koton.com/{i}", "fiyat": f, "etiket": [f"e{i}"]}
+                for i, f in fiyat.items()}), ("SAYFA_ARASI", 0)):
+            self.addCleanup(setattr, bot, ad, getattr(bot, ad)); setattr(bot, ad, yeni)
+        self.addCleanup(setattr, bot.time, "time", bot.time.time); bot.time.time = lambda: saat[0]
+        def don(gonder=None, dakika=10):
+            self.giden.clear(); saat[0] += dakika * 60
+            bot.tur(self.db, [("https://www.koton.com/erkek-mont/", en_az, 0, 0)],
+                    gonder or (lambda *a: self.giden.append(a)))
+            return self.giden
+        don()
+        return fiyat, don
+
+    def test_kampanya_tek_mesaj(self):
+        fiyat, don = self.kampanya_kur()
+        for i in range(4): fiyat[i] = 80
+        self.assertEqual([len(a) for a in don()], [3] * 4)      # sınıra kadar ayrı mesaj
+        for i in range(4, 14): fiyat[i] = 60 + i
+        (liste,), = don()                                        # fazlası tek mesaj
+        self.assertEqual([u["fiyat"] for u, *_ in liste], list(range(64, 74)))
+        self.assertEqual(don(), [])                              # tekrar yok
+        fiyat[20] = fiyat[21] = fiyat[22] = 50
+        self.assertEqual(don(), [])                              # aynı marka bir saat bekler
+        fiyat[21], fiyat[22] = 100, 40
+        self.assertEqual(don(), [])
+        g = don(dakika=45)                                       # beklerken biten indirim gitmez
+        self.assertEqual([(u["fiyat"], e, u["etiket"]) for u, e, _ in g], [(40, 100, ["e22"]), (50, 100, ["e20"])])
+        fiyat[21] = 50
+        self.assertEqual(len(don()), 1)                          # yeniden inince haber verilir
+
+    def test_kampanya_gonderilemezse_kaybolmaz(self):
+        fiyat, don = self.kampanya_kur()
+        for i in range(10): fiyat[i] = 50
+        def hata(*a): raise RuntimeError("ağ yok")
+        self.assertEqual(don(hata), [])
+        self.assertEqual(len(don()[0][0]), 10)
+        self.assertEqual(don(dakika=90), [])
+
+    def test_telefon_kampanyaya_katilmaz(self):
+        fiyat, don = self.kampanya_kur(en_az=3)
+        for i in range(8): fiyat[i] = 95
+        self.assertEqual([len(a) for a in don()], [3] * 8)
+
+    def test_kampanya_metni(self):
+        def u(ad, fiyat, no): return {"ad": ad, "url": f"https://www.trendyol.com/x-p-{no}", "fiyat": fiyat}
+        liste = [(u(f"DEFACTO Kazak <{i}>", 60, i), 100, 40.0) for i in range(12)] + [(u("Defacto Mont", 88, 99), 100, 12.0)]
+        m = bot.kampanya_metni(liste)
+        self.assertTrue(m.startswith("🔥 <b>13 üründe indirim</b> · DeFacto · Trendyol\n%12 ile %40 arası\n"))
+        self.assertIn("&lt;9&gt;", m); self.assertNotIn("&lt;10&gt;", m); self.assertIn("➕ 3 ürün daha indirimde", m)
+        self.assertEqual({bot.marka(u(a, 1, 1)) for a in ("SİNBO Kettle",)}, {"Sinbo · Trendyol"})
+        uzun = bot.kampanya_metni([(u("Ç" * 300, 9e5, i), 1e6 + i, 10.0) for i in range(50)])
+        self.assertLess(len(bot.re.sub("<[^>]+>", "", uzun)), 4096)   # Telegram sınırı
+
+    def test_dugme(self):
+        """Düğme reddedilirse mesaj düğmesiz yeniden gönderilir."""
+        giden = []
+        def ac(istek, timeout):
+            giden.append(json.loads(istek.data))
+            if "reply_markup" in giden[-1]:
+                raise bot.urllib.error.HTTPError("u", 400, "x", {}, io.BytesIO(b'{"description":"BUTTON_URL_INVALID"}'))
+            return io.BytesIO(b"{}")
+        for n, ad, yeni in ((bot.urllib.request, "urlopen", ac), (bot, "MESAJ_ARASI", 0)):
+            self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
+        a = {"token": "t", "kanal": "k"}
+        bot.mesaj_gonder(a, {"ad": "A", "url": "https://www.trendyol.com/x-p-1", "fiyat": 65}, 100, 35.0)
+        self.assertEqual(giden[0]["reply_markup"]["inline_keyboard"][0][0],
+                         {"text": "🛒 Ürüne git", "url": "https://www.trendyol.com/x-p-1"})
+        self.assertNotIn("reply_markup", giden[1]); self.assertIn("🔥 <b>%35", giden[1]["text"]); self.assertEqual(len(giden), 2)
+        bot.mesaj_gonder(a, [({"ad": "A", "url": "https://www.koton.com/a", "fiyat": 80}, 100, 20.0)] * 5)
+        self.assertNotIn("reply_markup", giden[2]); self.assertIn("5 üründe indirim</b> · Koton", giden[2]["text"])
 
     def test_engelleyen_site_digerlerini_durdurmaz(self):
         istekler = []
