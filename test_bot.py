@@ -388,7 +388,7 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(e(t + "su-isitici-kettle-x-c101508", "Arzum Kettle"), "#mutfak")
         genel = t + "elektrikli-ev-aletleri-x-c1104"  # karışık sayfada ürün adına bakılır
         self.assertEqual([e(genel, a) for a in ("Fakir Dikey SÜPÜRGE", "Sinbo SU ISITICISI", "Kumtel Isıtıcı", "Vestel Vantilatör")],
-                         ["#süpürge", "#mutfak", "#ısıtıcı", "#evaletleri"])
+                         ["#süpürge", "#mutfak", "#ısıtıcı", "#evaletleri #vestel"])
         belirsiz = [x[0] for x in bot.kategorileri_oku(10) if "#evaletleri" in e(bot.sayfa_adresi(x[0], 1), "?")
                     and not bot.re.search(bot.GENEL_SAYFA, bot.sayfa_adresi(x[0], 1).rstrip("/"))]
         self.assertEqual(belirsiz, [])  # listeye eklenen her kategorinin etiketi olmalı
@@ -396,6 +396,131 @@ class FiyatTesti(unittest.TestCase):
         self.assertIn("⭐ 4,5\n🧺 5 kişi\n\n#ayakkabı #nike\n\n<i>Fiyat", bot.mesaj_metni(u, 100, 20))
         v = {**u, "etiket": ["#erkekgiyim #nike"], "ad": "Nike Mont"}
         self.assertIn("\n#ayakkabı #nike #erkekgiyim\n", bot.kampanya_metni([(u, 100, 20.0), (v, 100, 20.0)]))
+
+    def test_magazalar(self):
+        """Her mağazanın sayfasından alınmış küçük örnekler: doğru fiyat, tükenen ve izlenmeyen ürün yok."""
+        def oku(adres, sayfa):
+            self.assertTrue(bot.gecerli_adres(adres), adres)
+            return bot.AYIKLAYICILAR[bot.urlsplit(adres).netloc](sayfa, adres)
+
+        def ozet(urunler): return [(k.split(":")[1], u["ad"], u["fiyat"], "aciklama" in u) for k, u in urunler.items()]
+
+        def lcw(no, stok=5, sepet=None): return json.dumps({
+            "HasCampaignBanners": False, "ModelUrl": f"/kazak-o-{no}", "ProductDescription": "Erkek Kazak ", "PriceValue": 1199.99,
+            "CurrencyCode": "TL", "AvailableStock": stok, "GroupOptions": [{"CampaignBadges": [{"DiscountedPrice": 1.0}]}],
+            "CampaignBadges": [{"Description": "Sepette İndirim", "ShowDiscountedPrice": True, "DiscountedPrice": sepet}] if sepet else []},
+            ensure_ascii=False, separators=(",", ":"))
+        r = oku("https://www.lcw.com/erkek-triko-t-8000003", f"x=[{lcw(1)},{lcw(2, sepet=599.99)},{lcw(3, stok=0)}]")
+        self.assertEqual(ozet(r), [("1", "Erkek Kazak", 1199.99, False), ("2", "Erkek Kazak", 599.99, True)])
+        self.assertEqual(bot.marka(r["www.lcw.com:1"]), "LC Waikiki")
+        self.assertEqual(bot.konu_etiketi("https://www.lcw.com/erkek-triko-t-8000003", r["www.lcw.com:1"]), "#erkekgiyim #lcwaikiki")
+
+        renkler = [{"name": "Erkek  Siyah Mont", "url": "/p/mont-7", "price": "1899,90 TL", "specialPrice": "0,00 TL", "hasSpecialPrice": False},
+                   {"name": "Erkek Mavi Mont", "url": "/p/mont-8", "price": "1899,90 TL", "specialPrice": "999,95 TL", "hasSpecialPrice": True}]
+        r = oku("https://www.colins.com.tr/c/erkek-mont-243", f"<div data-variants='{json.dumps(renkler)}'>")
+        self.assertEqual(ozet(r), [("7", "Erkek Siyah Mont", 1899.9, False), ("8", "Erkek Mavi Mont", 999.95, False)])
+
+        r = oku("https://www.kigili.com/collections/erkek-gomlek/products.json?limit=250", json.dumps({"products": [
+            {"handle": "gomlek-kk1", "title": "Gömlek", "variants": [{"price": "1499.00", "available": True}, {"price": "9.00", "available": False}]},
+            {"handle": "gomlek-kk2", "title": "Tükenen", "variants": [{"price": "99.00", "available": False}]}]}))
+        self.assertEqual(ozet(r), [("gomlek-kk1", "Gömlek", 1499.0, False)])
+        self.assertEqual(r["www.kigili.com:gomlek-kk1"]["url"], "https://www.kigili.com/products/gomlek-kk1")
+
+        def boyner(no, tur, stok=3): return {"Url": f"loft-mont-p-{no}", "Title": "Loft Mont", "Stock": stok,
+                                             "PriceInfo": {"Price": "1.649,95", "OldPrice": "3.299,90", "CampaignType": tur}}
+        r = oku("https://www.boyner.com.tr/erkek-mont-x-g3730-c23896554", '<script id="__NEXT_DATA__" type="application/json">' + json.dumps(
+            {"props": {"pageProps": {"initialState": {"dsListingSearchService": {"queries": {"getFilters(1)": {}, "getProducts(1)": {"data": {
+                "Products": [boyner(1, "bestOffer"), boyner(2, "inBasketWithDiscount"), boyner(3, "", 0)]}}}}}}}}) + "</script>")
+        self.assertEqual(ozet(r), [("1", "Loft Mont", 1649.95, False), ("2", "Loft Mont", 1649.95, True)])
+        self.assertEqual(bot.marka(r["www.boyner.com.tr:1"]), "Loft · Boyner")
+
+        k = "https://www.karaca.com/urun/"
+        liste = {"@type": "ItemList", "itemListElement": [{"item": {"name": f"Karaca {a}", "url": k + a, "offers": {
+            "price": f, "priceCurrency": "TRY", "availability": "https://schema.org/InStock"}}} for a, f in (("a", 1449), ("b", 1184.21))]}
+        r = oku("https://www.karaca.com/su-isiticisi-kettle", f'<script type="application/ld+json">{json.dumps(liste)}</script>'
+                f'<a href="{k}a"></a><div aria-label="Eski fiyat 1.999 TL, %14 indirim, indirimli fiyat 1.449 TL">'
+                f'<a href="/urun/b"></a><div aria-label="Eski fiyat 1.499 TL, sepette %21 indirim, indirimli fiyat 1.184,21 TL">')
+        self.assertEqual(ozet(r), [("a", "Karaca a", 1449.0, False), ("b", "Karaca b", 1184.21, True)])
+        self.assertEqual(bot.marka(r["www.karaca.com:a"]), "Karaca")
+
+        def vestel(no, adet): return (f'<div class="plp-card plp-card--accent" data-product-id="{no}" data-an-product-name="Vestel 55&#39;&#39; TV"'
+                                      f' data-an-quantity="{adet}"><a href="/vestel-tv-p-{no}">x</a><span class="plp-card-price__sale" style="a">58.699 TL</span>'
+                                      '<span class="plp-card-price__member-amount">53.699 TL</span></div>')
+        r = oku("https://www.vestel.com.tr/televizyonlar-c-26", "<style>.plp-card-price__sale{}</style>" + vestel(4184, 5) + vestel(4185, 0))
+        self.assertEqual(ozet(r), [("4184", "Vestel 55'' TV", 58699.0, False)])
+
+        def itopya(no, ek=""): return (f'<div class="product" data-urun-id="{no}"><a class="title" href="/aoc-monitor_u{no}">AOC 27&quot; Monitör</a>'
+                                       f'<span> Son <b>7 Günün</b> En Düşük Fiyatı </span><span class="product-price"> <strong>63.143,96 <abbr>TL</abbr></strong>{ek}</span></div>')
+        r = oku("https://www.itopya.com/monitor_k5?pg=5", itopya(1) + itopya(2, ' <span class="product-price-warning">Sepette 44.999,00 TL</span>'))
+        self.assertEqual(ozet(r), [("1", 'AOC 27" Monitör', 63143.96, False), ("2", 'AOC 27" Monitör', 44999.0, True)])
+        self.assertEqual(r["www.itopya.com:1"]["etiket"], ["🔻 Son 7 günün en düşük fiyatı"])
+
+    def test_ayakkabi_magazalari(self):
+        def akinon(kod, marka, cinsiyet, tur="AYAKKABI", stok=True): return {
+            "name": "Air Max", "base_code": kod, "listing_code": "N03", "price": "5599", "in_stock": stok, "currency_type": "try",
+            "absolute_url": f"/{kod.lower()}-1/", "attributes_kwargs": {"integration_marka": {"label": marka}, "integration_ana_grup": {"label": tur},
+                                                                     "integration_cinsiyet": {"label": cinsiyet}, "bos": None}}
+        liste = [akinon("A1", "Nike", "Erkek"), akinon("A2", "Vans", "Erkek"), akinon("A3", "Nike", "Kadın"), akinon("A4", "Puma", "Unisex"),
+                 akinon("A5", "Nike", "Erkek", "TEKSTİL"), akinon("A6", "Nike", "Erkek", stok=False)]
+        veri = f'x:{{"products":{json.dumps(liste)},"y":1}}'
+        sayfa = "".join(f"<script>self.__next_f.push({json.dumps([1, p], separators=(',', ':'))})</script>" for p in (veri[:200], veri[200:]))
+        for adres in ("https://www.sportive.com.tr/new-balance/", "https://www.superstep.com.tr/erkek-ayakkabi/"):
+            r = bot.akinon_ayikla(sayfa, adres)
+            site = bot.urlsplit(adres).netloc
+            self.assertEqual(list(r), [f"{site}:A1-N03", f"{site}:A4-N03"])
+            self.assertEqual(r[f"{site}:A1-N03"], {"ad": "Nike Air Max", "url": f"https://{site}/a1-1/", "fiyat": 5599.0})
+        self.assertEqual(bot.konu_etiketi("https://www.sportive.com.tr/new-balance/", r[f"{site}:A1-N03"]), "#ayakkabı #nike")
+
+        def koray(no, aciklama): return {"item": {"name": "VOMERO PLUS", "description": aciklama, "offers": {
+            "price": "10999.00", "priceCurrency": "TRY", "availability": "https://schema.org/InStock", "url": f"https://www.korayspor.com/vomero-{no}/"}}}
+        liste = {"@type": "ItemList", "itemListElement": [
+            koray(1, "Ayakkabı-Kosu-, VOMERO PLUS, Erkek, Nike, Siyah, Erkek Koşu Ayakkabısı"),
+            koray(2, "Ayakkabı-Kosu-, VOMERO PLUS, Kadın, Nike, Siyah, Kadın Koşu Ayakkabısı"), koray(3, "eksik"),
+            koray(4, "AYAKKABI - Günlük, Darkness, Erkek, Slazenger, Krem, Erkek Günlük Ayakkabı, Günlük, ")]}
+        r = bot.koray_ayikla(f'<script type="application/ld+json">{json.dumps(liste)}</script>', "https://www.korayspor.com/slazenger/")
+        self.assertEqual([u["ad"] for u in r.values()], ["Nike VOMERO PLUS Erkek Koşu Ayakkabısı (Siyah)", "Slazenger VOMERO PLUS Erkek Günlük Ayakkabı (Krem)"])
+
+    def test_magaza_sayfalari_ve_sira(self):
+        for u, ek in (("https://www.lcw.com/erkek-jean-t-194", "?sayfa=2"), ("https://www.colins.com.tr/c/erkek-jean-56", "?pagenumber=2")):
+            self.assertEqual(bot.sayfa_adresi(u, 2), u + ek)
+            self.assertEqual((bot.sayfa_no(u + ek), bot.sayfa_adresi(u + ek, 1)), (2, u))
+        self.assertEqual(bot.arka_sayfalar(("https://www.itopya.com/monitor_k5?pg=5", 10, 0, 30)), [])
+        # Az sayfalı mağaza tura eşit yayılır, başta toplanıp büyük siteyi bekletmez.
+        k = [(f"https://www.trendyol.com/s{i}", 10, 0, 0) for i in range(8)] + [(f"https://www.lcw.com/{i}", 10, 0, 0) for i in range(2)]
+        self.assertEqual([i for i, x in enumerate(bot.siraya_koy(k)) if "lcw" in x[0]], [2, 7])
+        cok = [(f"https://www.lcw.com/{i}", 10, 0, 30) for i in range(20)]
+        self.assertEqual(len(bot.sirasi_gelenler(self.db, cok, 1e6)), bot.SITE_SINIRI["www.lcw.com"])
+
+    def test_fiyat_gecmisi(self):
+        G = 86400
+        def gor(gun, fiyat): bot.gecmise_yaz(self.db, "1", fiyat, gun * G)
+        def de(gun, fiyat): return bot.gecmis_etiketi(self.db, "1", fiyat, gun * G)
+        self.assertIsNone(de(0, 100))  # hiç kayıt yok
+        gor(0, 1450); gor(1, 1450); gor(2, 2000); gor(11, 2000); gor(11, 1500)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM gecmis").fetchone()[0], 3)  # fiyat değişmedikçe satır eklenmez
+        self.assertEqual(de(11, 1500), "📊 10 gün önce daha ucuzdu: 1.450 TL")
+        self.assertEqual(de(11, 1450), "📊 Son 11 günde gördüğümüz en düşük fiyat")
+        self.assertEqual(de(32, 1500), "📊 Son 30 günde gördüğümüz en düşük fiyat")  # 30 günden eskisi sayılmaz
+        self.db.execute("DELETE FROM gecmis"); gor(0, 1000); gor(2, 900)
+        self.assertIsNone(de(2, 900))  # yeni izlenen ürün için "en düşük" denmez
+        self.assertEqual(de(2, 950), "📊 Kısa süre önce daha ucuzdu: 900 TL")
+
+    def test_gecmis_mesajda(self):
+        """Tur sırasında yazılır, mesajda görünür, sitenin kendi "en düşük" yazısının yerini alır; eski kayıtlar silinir."""
+        url, giden, simdi = "https://www.trendyol.com/kahve-makinesi-x-c1079", [], bot.time.time()
+        def cek(fiyat): return lambda _: {"1": {"ad": "A", "url": "https://www.trendyol.com/a-p-1", "fiyat": fiyat, "etiket": ["🔻 Son 10 günün en düşük fiyatı"]}}
+        for n in ("kategoriyi_cek", "satis_bilgisi_ekle"):
+            self.addCleanup(setattr, bot, n, getattr(bot, n))
+        bot.satis_bilgisi_ekle = lambda u: None
+        self.db.execute("INSERT INTO gecmis VALUES ('1',?,?,700)", (simdi - 9.5 * 86400, simdi - 9.2 * 86400))
+        self.db.execute("INSERT INTO gecmis VALUES ('eski',0,0,5)")
+        for fiyat in (1000, 800):
+            bot.kategoriyi_cek = cek(fiyat)
+            bot.tur(self.db, [(url, 10, 0, 0)], lambda *a: giden.append(bot.mesaj_metni(*a)))
+        self.assertEqual(len(giden), 1)
+        self.assertIn("📊 9 gün önce daha ucuzdu: 700 TL\n", giden[0])
+        self.assertNotIn("🔻", giden[0])
+        self.assertEqual(self.db.execute("SELECT fiyat FROM gecmis ORDER BY ilk").fetchall(), [(700,), (1000,), (800,)])
 
     def test_dugme(self):
         """Düğme reddedilirse mesaj düğmesiz yeniden gönderilir."""

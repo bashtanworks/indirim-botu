@@ -1,7 +1,7 @@
-"""Trendyol, Koton, Mavi, LTB, n11, MediaMarkt, Teknosa ve Vatan Bilgisayar'daki indirimleri Telegram kanalına gönderir.
+"""Trendyol ve kategoriler.txt'teki diğer mağazaların indirimlerini Telegram kanalına gönderir.
 
   py -3 bot.py --deneme   Fiyatları bir kez okur, Telegram'a bir şey göndermez
-                          (--deneme www.n11.com yazılırsa yalnızca o siteyi okur)
+                          (--deneme www.n11.com yalnızca o siteyi, --deneme magazalar SITE_SINIRI'ndakileri okur)
   py -3 bot.py --mesaj    Kanala tek bir test mesajı gönderir
   py -3 bot.py --tek      Tek tur çalışır ve kapanır (GitHub Actions bunu kullanır)
   py -3 bot.py --sure 5.5 Verilen saat boyunca 10 dakikada bir çalışır ve kapanır (gece.yml)
@@ -21,27 +21,41 @@ import urllib.error
 import urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from itertools import zip_longest
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 KLASOR = Path(__file__).resolve().parent
 KIMLIK = "FiyatTakipBot/0.1"
 SAYFA_ARASI = 8          # aynı siteye iki istek arasındaki saniye
-SITE_ARASI = {"www.vatanbilgisayar.com": 10}  # robots.txt'te daha uzun ara isteyen siteler
+SITE_ARASI = {"www.vatanbilgisayar.com": 10,  # robots.txt'te daha uzun ara istiyor
+              "www.kigili.com": 30}           # sık istekte 429 veriyor
 SAYFALAR = {  # site: (sayfa parametresi, okunacak sayfa, dolu bir sayfadaki ürün)
     "www.trendyol.com": ("pi", 3, 36),       # 108 ürün
     "www.koton.com": ("page", 5, 24),        # 120 ürün
     "www.mavi.com": ("page", 5, 24),
     "www.ltbjeans.com": ("pageIndex", 44, 12),  # sıfırdan sayar; erkek sayfasının tamamı 44 sayfa
     "www.mediamarkt.com.tr": ("page", 3, 12),
+    "www.lcw.com": ("sayfa", 2, 100),        # sayfada 149'a kadar ürün
+    "www.colins.com.tr": ("pagenumber", 2, 48),
+    "www.boyner.com.tr": ("sayfa", 3, 24),
+    "www.karaca.com": ("page", 2, 40),
+    "www.vestel.com.tr": ("page", 2, 5),       # sayfada 24 ürün; tükenenler sayılmaz
+    "www.superstep.com.tr": ("page", 10, 10),  # sayfada 48 ürün; yalnızca izlenen markalar sayılır
+    "www.sportive.com.tr": ("page", 4, 10),
+    "www.korayspor.com": ("page", 4, 10),
 }   # Vatan'ın robots.txt'i sonraki sayfaları yasaklar, n11 botlara 403 veriyor
 IZINLI_SORGU = {("www.koton.com", "attributes_filterable_gender=Erkek"),
-                ("www.n11.com", "m=Apple"), ("www.n11.com", "m=Samsung")}
+                ("www.n11.com", "m=Apple"), ("www.n11.com", "m=Samsung"),
+                ("www.kigili.com", "limit=250"),  # mağazanın ürün listesi, tek istekte 250 ürün
+                ("www.itopya.com", "pg=5")}       # ilk 5 sayfayı tek sayfada verir: 100 ürün
 ARKA_SAYFA_DAKIKA = 60   # 2. ve sonraki sayfaların en sık okunma aralığı (dakika= varsa onun en az iki katı)
 EK_SAYFA_DAKIKA = 180    # sayfa=8 ile istenen daha arkadaki sayfalar (dakika= varsa onun en az dört katı)
 YENI_SAYFA_GECIKMESI = 1.5  # hiç okunmamış sayfa, süresini bu kadar aşmış sayılarak sıraya girer
 SITE_SAYFA_SINIRI = 56   # bir turda aynı siteden en çok bu kadar sayfa okunur
+SITE_SINIRI = dict.fromkeys(  # bu mağazalar turu uzatmasın diye her birinden bir turda en çok 9 sayfa okunur
+    ("www.lcw.com", "www.colins.com.tr", "www.kigili.com", "www.boyner.com.tr", "www.karaca.com", "www.vestel.com.tr",
+     "www.itopya.com", "www.superstep.com.tr", "www.sportive.com.tr", "www.korayspor.com"), 9)
+SITE_SINIRI["www.kigili.com"] = 3
 YUKLEME_PAYI = 2         # sayfanın yüklenme süresinin en çok bu kadar saniyesi SAYFA_ARASI'na sayılır
 ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
 ENGEL_EN_UZUN = 6 * 3600
@@ -56,18 +70,22 @@ MARKALAR = {  # ürün adının ilk sözcüğü: marka
     "adidas": "adidas", "nike": "Nike", "puma": "Puma", "slazenger": "Slazenger", "new": "New Balance",
     "apple": "Apple", "samsung": "Samsung", "xiaomi": "Xiaomi",
 }
+TEK_MARKA = ("Koton", "Mavi", "LTB", "LC Waikiki", "Colin's", "Kiğılı", "Vestel")  # yalnızca kendi ürününü satan siteler
+AYAKKABI_MARKALARI = {"adidas", "nike", "puma", "slazenger", "new balance"}  # ayakkabı mağazalarında yalnızca bunlar izlenir
 # Mesajın altındaki #etiket: kategori adresinde geçen ilk kalıbınki yazılır.
 KONULAR = (
-    (r"supurge", "süpürge"), (r"ayakkabi|sneaker|erkek-bot-", "ayakkabı"), (r"parfum", "parfüm"),
+    (r"supurge", "süpürge"),
+    (r"ayakkabi|sneaker|erkek-bot-|sportive\.com|korayspor\.com", "ayakkabı"), (r"parfum", "parfüm"),
     (r"akilli-(saat|bileklik)", "akıllısaat"), (r"erkek-saat-", "saat"),
-    (r"-g2-|koton\.com|mavi\.com|ltbjeans\.com", "erkekgiyim"),
-    (r"tablet", "tablet"), (r"iphone|cep-telefon|galaxy-s", "telefon"), (r"laptop", "laptop"), (r"monitor", "monitör"),
+    (r"-g2-|-g3730-|koton\.com|mavi\.com|ltbjeans\.com|lcw\.com|colins\.com|kigili\.com", "erkekgiyim"),
+    (r"konsollar_", "oyun"), (r"_k(11|20|8|10|6|15)(\?|$)", "bilgisayar"),
+    (r"tablet", "tablet"), (r"iphone|cep-telefon|galaxy-s", "telefon"), (r"laptop|notebook", "laptop"), (r"monitor", "monitör"),
     (r"televizyon|led-tv|qled|oled", "televizyon"), (r"kulaklik", "kulaklık"), (r"tiras|epila|(^|-)sac-", "kişiselbakım"),
-    (r"beyaz-esya|buzdolabi|camasir|bulasik|kurutma-makinesi|dondurucu|ankastre", "beyazeşya"),
+    (r"beyaz-esya|buzdolabi|camasir|bulasik|kurutma-makine|dondurucu|ankastre", "beyazeşya"),
     (r"kahve", "mutfak kahve"),
     (r"mutfak|kettle|su-isitici|cay-makinesi|blender|mikser|tost|fritoz|airfryer|rondo|dograyici|robotu|kiyma|sikacagi"
-     r"|firin|mikrodalga|izgara|ekmek|waffle|pisiric|yogurt|misir|yumurta|dondurma|vakum|caydanlik|tencere|tava-", "mutfak"),
-    (r"isitici", "ısıtıcı"), (r"(^|-|/)utu", "ütü"),
+     r"|firin|mikrodalga|izgara|ekmek|waffle|pisiric|yogurt|misir|yumurta|dondurma|vakum|caydanlik|tencere|tava(-|$)|icecek", "mutfak"),
+    (r"klima", "klima"), (r"isitici", "ısıtıcı"), (r"(^|-|/)utu", "ütü"),
 )
 GENEL_SAYFA = r"elektrikli-ev-aletleri(-x-c1104)?/?$|ev-aletleri-yasam"  # karışık sayfada etikete ürün adı karar verir
 GITHUB_DEPO = "bashtanworks/indirim-botu"
@@ -75,6 +93,9 @@ GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com", "www.n11.
                    "www.mavi.com", "www.ltbjeans.com"}  # son ikisi yurt dışından geleni yabancı sitesine yollar
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
+GECMIS_GUN = 30          # mesajda bu kadar günlük fiyat geçmişine bakılır
+GECMIS_EN_AZ = 3         # ürün bundan az gündür izleniyorsa geçmiş yazılmaz
+GECMIS_SAKLA = 60        # bu kadar gündür görülmeyen fiyatlar silinir
 
 # alan adı: (görünen ad, izin verilen adres yolu, ürün adresindeki numara)
 SITELER = {
@@ -86,6 +107,16 @@ SITELER = {
     "www.koton.com": ("Koton", r"/[a-z0-9-]+/", r"-(\d+(?:-\d+)?)/$"),
     "www.ltbjeans.com": ("LTB", r"/tr-TR/[a-z0-9-]+", r"-p-(\d+)$"),
     "www.mavi.com": ("Mavi", r"/erkek(/[a-z0-9+-]+){1,2}/c/2", r"/p/([\w-]+)$"),
+    "www.lcw.com": ("LC Waikiki", r"/erkek-[a-z0-9-]+-t-\d+", r"-o-(\d+)$"),
+    "www.colins.com.tr": ("Colin's", r"/c/erkek-[a-z0-9-]+-\d+", r"-(\d+)$"),
+    "www.kigili.com": ("Kiğılı", r"/collections/erkek-[a-z0-9-]+/products\.json", r"/products/([\w-]+)$"),
+    "www.boyner.com.tr": ("Boyner", r"/erkek-[a-z0-9-]+-x-g3730-c\d+", r"-p-(\d+)$"),
+    "www.karaca.com": ("Karaca", r"/[a-z0-9-]+", r"/urun/([\w-]+)$"),
+    "www.vestel.com.tr": ("Vestel", r"/[a-z0-9-]+-c-\d+", r"-p-(\d+)$"),
+    "www.itopya.com": ("Itopya", r"/[a-z0-9-]+_k\d+", r"_u(\d+)$"),
+    "www.superstep.com.tr": ("SuperStep", r"/erkek-ayakkabi/", r"^/urun/([\w-]+/[\w-]+)/$"),
+    "www.sportive.com.tr": ("Sportive", r"/[a-z0-9-]+/", r"^/([\w-]+)/$"),
+    "www.korayspor.com": ("Korayspor", r"/[a-z0-9-]+/", r"^/([\w-]+)/$"),
 }
 
 
@@ -158,14 +189,17 @@ def kategorileri_oku(varsayilan_indirim):
     return liste + arka
 
 
+SAYFA_EKI = r"[?&](pi|page|pageIndex|sayfa|pagenumber)=(\d+)$"
+
+
 def sayfa_no(url):
-    es = re.search(r"[?&](pi|page|pageIndex)=(\d+)$", url)
+    es = re.search(SAYFA_EKI, url)
     return int(es.group(2)) + (es.group(1) == "pageIndex") if es else 1
 
 
 def sayfa_adresi(url, no):
     """Kategorinin no. sayfası; url hangi sayfa olursa olsun."""
-    kok = re.sub(r"[?&](?:pi|page|pageIndex)=\d+$", "", url)
+    kok = re.sub(SAYFA_EKI, "", url)
     if no == 1:
         return kok
     ad = SAYFALAR[urlsplit(url).netloc][0]
@@ -307,6 +341,186 @@ def mavi_ayikla(sayfa, adres):
     return urunler
 
 
+def lcw_ayikla(sayfa, adres):
+    """Sepette indirim varsa ödenecek fiyat odur; sitedeki eski fiyat değil."""
+    urunler, coz = {}, json.JSONDecoder()
+    for bas in re.finditer(r'\{"HasCampaignBanners"', sayfa):
+        try:
+            u, _ = coz.raw_decode(sayfa, bas.start())
+            url, fiyat = urljoin(adres, u["ModelUrl"]), float(u["PriceValue"])
+            if fiyat <= 0 or u["CurrencyCode"] != "TL" or u["AvailableStock"] <= 0:
+                continue
+            urun = {"ad": u["ProductDescription"].strip(), "url": url, "fiyat": fiyat}
+            for k in u.get("CampaignBadges") or []:
+                if (k.get("Description") == "Sepette İndirim" and k.get("ShowDiscountedPrice")
+                        and 0 < k["DiscountedPrice"] < urun["fiyat"]):
+                    urun.update(fiyat=float(k["DiscountedPrice"]), aciklama="Sepette geçerli fiyat")
+            urunler[urun_kimligi(url)] = urun
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return urunler
+
+
+def colins_ayikla(sayfa, adres):
+    urunler = {}
+    for blok in re.findall(r"data-variants='(\[.*?\])'", sayfa, re.S):  # kutudaki her renk ayrı ürün
+        try:
+            renkler = json.loads(html.unescape(blok))
+        except ValueError:
+            continue
+        for u in renkler:
+            try:
+                url, fiyat = urljoin(adres, u["url"]), tl_oku(u["price"])
+                if u.get("hasSpecialPrice") and 0 < tl_oku(u["specialPrice"]) < fiyat:
+                    fiyat = tl_oku(u["specialPrice"])
+                if fiyat > 0:
+                    urunler[urun_kimligi(url)] = {"ad": " ".join(u["name"].split()), "url": url, "fiyat": fiyat}
+            except (AttributeError, KeyError, TypeError):
+                continue
+    return urunler
+
+
+def kigili_ayikla(sayfa, adres):
+    urunler = {}
+    for u in json.loads(sayfa)["products"]:
+        try:
+            fiyatlar = [float(b["price"]) for b in u["variants"] if b["available"]]
+            if fiyatlar and min(fiyatlar) > 0:
+                url = urljoin(adres, f"/products/{u['handle']}")
+                urunler[urun_kimligi(url)] = {"ad": u["title"].strip(), "url": url, "fiyat": min(fiyatlar)}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return urunler
+
+
+def boyner_ayikla(sayfa, adres):
+    veri = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', sayfa, re.S)
+    try:
+        sorgular = json.loads(veri.group(1))["props"]["pageProps"]["initialState"]["dsListingSearchService"]["queries"]
+        liste = [u for ad, s in sorgular.items() if ad.startswith("getProducts") for u in s["data"]["Products"]]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return {}
+    urunler = {}
+    for u in liste:
+        try:
+            url, fiyat = urljoin(adres, "/" + u["Url"]), tl_oku(u["PriceInfo"]["Price"])
+            if fiyat > 0 and u["Stock"] > 0:
+                urunler[urun_kimligi(url)] = {"ad": u["Title"].strip(), "url": url, "fiyat": fiyat}
+                if u["PriceInfo"].get("CampaignType") == "inBasketWithDiscount":
+                    urunler[urun_kimligi(url)]["aciklama"] = "Sepette geçerli fiyat"
+        except (AttributeError, KeyError, TypeError):
+            continue
+    return urunler
+
+
+def karaca_ayikla(sayfa, adres):
+    urunler, son = json_ld_ayikla(sayfa, adres), None
+    # Fiyat sepette geçerliyse bu yalnızca ürün kartında yazar.
+    for yol, sepet in re.findall(r'href="(?:https://www\.karaca\.com)?(/urun/[\w-]+)"|aria-label="[^"]*(sepette)[^"]*TL"', sayfa):
+        if yol:
+            son = f"www.karaca.com:{yol[6:]}"
+        elif son in urunler:
+            urunler[son]["aciklama"] = "Sepette geçerli fiyat"
+    return urunler
+
+
+def vestel_ayikla(sayfa, adres):
+    """Herkese açık satış fiyatını okur, üyelere özel fiyatı değil."""
+    urunler = {}
+    for kart in re.split(r'<div[^>]*class="plp-card (?=[^>]*data-product-id=)', sayfa)[1:]:
+        try:
+            no = re.search(r'data-product-id="(\d+)"', kart).group(1)
+            url = urljoin(adres, re.search(rf'href="(/[^"?]+-p-{no})"', kart).group(1))
+            fiyat = tl_oku(re.search(r'plp-card-price__sale"[^>]*>([^<]*\d[^<]*)<', kart).group(1))
+            ad = html.unescape(re.search(r'data-an-product-name="([^"]+)"', kart).group(1)).strip()
+        except AttributeError:
+            continue
+        if fiyat > 0 and 'data-an-quantity="0"' not in kart:
+            urunler[urun_kimligi(url)] = {"ad": ad, "url": url, "fiyat": fiyat}
+    return urunler
+
+
+def itopya_ayikla(sayfa, adres):
+    urunler = {}
+    for kart in sayfa.split('data-urun-id="')[1:]:
+        try:
+            baslik = re.search(r'<a class="title" href="([^"]+_u\d+)">(.*?)</a>', kart, re.S)
+            kutu = re.search(r'class="product-price">(.*?)</div>', kart, re.S).group(1)
+            url = urljoin(adres, baslik.group(1))
+            urun = {"ad": html.unescape(baslik.group(2)).strip(), "url": url,
+                    "fiyat": tl_oku(re.search(r"<strong>([^<]+)", kutu).group(1))}
+        except AttributeError:
+            continue
+        sepet = re.search(r'product-price-warning">\s*Sepette\s*([\d.,]+)', kutu)
+        if sepet and 0 < tl_oku(sepet.group(1)) < urun["fiyat"]:
+            urun.update(fiyat=tl_oku(sepet.group(1)), aciklama="Sepette geçerli fiyat")
+        dusuk = re.search(r"Son <b>(\d+) Günün</b>\s*En Düşük Fiyatı", kart)
+        if dusuk:
+            urun["etiket"] = [f"🔻 Son {dusuk.group(1)} günün en düşük fiyatı"]
+        if urun["fiyat"] > 0:
+            urunler[urun_kimligi(url)] = urun
+    return urunler
+
+
+def izlenen_ayakkabi(ad, cinsiyet):
+    return ad.strip().lower() in AYAKKABI_MARKALARI and cinsiyet.strip().lower() in ("erkek", "unisex")
+
+
+def akinon_ayikla(sayfa, adres):
+    """SuperStep ve Sportive: izlenen markaların erkek ayakkabıları."""
+    veri = ""
+    for parca in re.findall(r'self\.__next_f\.push\((\[1,".*?"\])\)</script>', sayfa, re.S):
+        try:
+            veri += json.loads(parca)[1]
+        except ValueError:
+            continue
+    bas = re.search(r'"products":(?=\[\{)', veri)
+    if not bas:
+        return {}
+    urunler, site = {}, urlsplit(adres).netloc
+    for u in json.JSONDecoder().raw_decode(veri, bas.end())[0]:
+        try:
+            ozellik = {k: str((v or {}).get("label", "")) for k, v in u["attributes_kwargs"].items()}
+            ad, marka_adi = " ".join(u["name"].split()), ozellik["integration_marka"].strip()
+            tur_adi = (ozellik.get("integration_tanim") or ozellik.get("integration_ana_grup", "")).upper()
+            fiyat = float(u["price"])
+            if (fiyat <= 0 or not u["in_stock"] or u["currency_type"] != "try" or tur_adi != "AYAKKABI"
+                    or not izlenen_ayakkabi(marka_adi, ozellik["integration_cinsiyet"])):
+                continue
+            if not ad.lower().startswith(marka_adi.lower()):
+                ad = f"{marka_adi} {ad}"
+            # Adres bedene göre değişebiliyor; model ve renk kodu değişmiyor.
+            urunler[f"{site}:{u['base_code']}-{u['listing_code']}"] = {
+                "ad": ad, "url": urljoin(adres, u["absolute_url"]), "fiyat": fiyat}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return urunler
+
+
+def koray_ayikla(sayfa, adres):
+    """Marka, cinsiyet, renk ve tür açıklamada yazar: "Koşu-, VOMERO PLUS, Erkek, Nike, Siyah, Erkek Koşu Ayakkabısı"."""
+    urunler = {}
+    for blok in re.findall(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', sayfa, re.S):
+        try:
+            veri = json.loads(blok)
+        except ValueError:
+            continue
+        for oge in veri.get("itemListElement", []) if veri.get("@type") == "ItemList" else []:
+            try:
+                u, teklif = oge["item"], oge["item"]["offers"]
+                parca = [p.strip() for p in u["description"].split(",")]
+                fiyat, url = float(teklif["price"]), teklif["url"]
+                if (fiyat <= 0 or teklif["priceCurrency"] != "TRY" or not teklif["availability"].endswith("InStock")):
+                    continue
+                i = next(i for i in range(1, len(parca) - 2) if izlenen_ayakkabi(parca[i], parca[i - 1]))
+                marka_adi, renk, tur_adi = parca[i:i + 3]
+                ad = re.sub(rf"(?i)^{re.escape(marka_adi)}\s+", "", html.unescape(u["name"]).strip())
+                urunler[urun_kimligi(url)] = {"ad": f"{marka_adi} {ad} {tur_adi} ({renk})", "url": url, "fiyat": fiyat}
+            except (AttributeError, KeyError, StopIteration, TypeError, ValueError):
+                continue
+    return urunler
+
+
 KART_BOYU = 12000
 ROZETLER = {
     "BEST_SELLER": "🏆 En çok satan {}. ürün",
@@ -393,7 +607,11 @@ def trendyol_ayikla(sayfa, adres):
 
 
 AYIKLAYICILAR = {"www.trendyol.com": trendyol_ayikla, "www.vatanbilgisayar.com": vatan_ayikla, "www.koton.com": koton_ayikla,
-                "www.mavi.com": mavi_ayikla, "www.ltbjeans.com": ltb_ayikla}
+                "www.mavi.com": mavi_ayikla, "www.ltbjeans.com": ltb_ayikla,
+                "www.lcw.com": lcw_ayikla, "www.colins.com.tr": colins_ayikla, "www.kigili.com": kigili_ayikla,
+                "www.boyner.com.tr": boyner_ayikla, "www.karaca.com": karaca_ayikla, "www.vestel.com.tr": vestel_ayikla,
+                "www.itopya.com": itopya_ayikla, "www.superstep.com.tr": akinon_ayikla,
+                "www.sportive.com.tr": akinon_ayikla, "www.korayspor.com": koray_ayikla}
 
 
 def kategoriyi_cek(url):
@@ -433,7 +651,36 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS bekleyen (sku TEXT PRIMARY KEY, marka TEXT, ad TEXT, url TEXT,"
                " eski REAL, yeni REAL, en_az REAL, etiket TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS kampanya (marka TEXT PRIMARY KEY, zaman REAL)")
+    # Fiyat geçmişi: her satır, fiyatın değişmeden kaldığı bir dönem
+    db.execute("CREATE TABLE IF NOT EXISTS gecmis (sku TEXT, ilk REAL, son REAL, fiyat REAL,"
+               " PRIMARY KEY (sku, ilk)) WITHOUT ROWID")
     return db
+
+
+def gecmise_yaz(db, sku, fiyat, simdi):
+    son = db.execute("SELECT ilk, fiyat FROM gecmis WHERE sku=? ORDER BY ilk DESC LIMIT 1", (sku,)).fetchone()
+    if son and son[1] == fiyat:
+        db.execute("UPDATE gecmis SET son=? WHERE sku=? AND ilk=?", (simdi, sku, son[0]))
+    else:
+        db.execute("INSERT OR REPLACE INTO gecmis VALUES (?,?,?,?)", (sku, simdi, simdi, fiyat))
+
+
+def gecmis_etiketi(db, sku, fiyat, simdi):
+    """"📊 Son 12 günde gördüğümüz en düşük fiyat" ya da "📊 9 gün önce daha ucuzdu: 1.450 TL"; bilgi azsa None."""
+    satirlar = db.execute("SELECT ilk, son, fiyat FROM gecmis WHERE sku=? AND son>=?",
+                          (sku, simdi - GECMIS_GUN * 86400)).fetchall()
+    ucuz = min((s for s in satirlar if s[2] < fiyat), key=lambda s: (s[2], -s[1]), default=None)
+    if ucuz:
+        gun = int((simdi - ucuz[1]) // 86400)
+        return f"📊 {f'{gun} gün' if gun else 'Kısa süre'} önce daha ucuzdu: {tl(ucuz[2])}"
+    gun = min(GECMIS_GUN, int((simdi - min((s[0] for s in satirlar), default=simdi)) // 86400))
+    return f"📊 Son {gun} günde gördüğümüz en düşük fiyat" if gun >= GECMIS_EN_AZ else None
+
+
+def gecmisi_ekle(db, sku, urun, simdi):
+    yeni = gecmis_etiketi(db, sku, urun["fiyat"], simdi)
+    if yeni:  # sitenin kendi "en düşük fiyat" yazısıyla tekrar etmesin, çelişmesin
+        urun["etiket"] = [yeni] + [e for e in urun.get("etiket", []) if not e.startswith("🔻")]
 
 
 def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder, en_az_fiyat=0):
@@ -449,6 +696,7 @@ def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder, en_az_fiyat=0):
     # Alt sınır eski fiyata da bakar: 72.000'den 65.000'e inen telefon elenmez.
     if max(fiyat, satir[0] if satir else 0) < en_az_fiyat:
         return False
+    gecmise_yaz(db, sku, fiyat, simdi)
     if satir is None:
         db.execute(
             "INSERT INTO urun VALUES (?,?,?,?,NULL,NULL,?)",
@@ -486,12 +734,12 @@ def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder, en_az_fiyat=0):
 def marka(urun):
     """Toplu mesajda gruplanan ad: "Koton" ya da "DeFacto · Trendyol"."""
     site = SITELER[urlsplit(urun["url"]).netloc][0]
-    if site in ("Koton", "Mavi", "LTB"):
+    if site in TEK_MARKA:
         return site
     ilk = (urun["ad"].split() or ["?"])[0]
     duz = ilk.replace("İ", "i").lower()
     ad = MARKALAR.get(duz) or (ilk[0] + duz[1:] if ilk.isupper() and len(ilk) > 4 else ilk)
-    return f"{ad} · {site}"
+    return site if ad == site else f"{ad} · {site}"
 
 
 def konu_etiketi(adres, urun):
@@ -505,7 +753,7 @@ def konu_etiketi(adres, urun):
             konu = k
             break
     ad = marka(urun).split(" · ")[0]
-    if ad in (*MARKALAR.values(), "Mavi", "LTB"):
+    if ad in MARKALAR.values() or ad in TEK_MARKA:
         konu += " " + re.sub(r"\W", "", ad).lower()
     return " ".join(f"#{k}" for k in konu.split())
 
@@ -653,11 +901,12 @@ def telegrama_gonder(ayar, metin, url=None):
 # ---------- çalıştırma ----------
 
 def siraya_koy(kategoriler):
-    """Siteleri dönüşümlü sıralar; böylece bir site beklerken diğeri okunur."""
+    """Her sitenin sayfalarını tura eşit yayar; böylece bir site beklerken diğerleri okunur."""
     gruplar = {}
     for k in kategoriler:
         gruplar.setdefault(urlsplit(k[0]).netloc, []).append(k)
-    return [k for sira in zip_longest(*gruplar.values()) for k in sira if k]
+    return [k for _, k in sorted((((i + 0.5) / len(g), k) for g in gruplar.values() for i, k in enumerate(g)),
+                                 key=lambda x: x[0])]
 
 
 def sirasi_gelenler(db, kategoriler, simdi):
@@ -680,7 +929,7 @@ def sirasi_gelenler(db, kategoriler, simdi):
     for k in adaylar:
         site = urlsplit(k[0]).netloc
         sayi[site] = sayi.get(site, 0) + 1
-        if sayi[site] <= SITE_SAYFA_SINIRI:
+        if sayi[site] <= SITE_SINIRI.get(site, SITE_SAYFA_SINIRI):
             secilen.append(k)
     return secilen
 
@@ -753,6 +1002,7 @@ def tur(db, kategoriler, gonder):
                 bekleyeni_guncelle(db, sku, urun["fiyat"])
 
             def isle(u, eski, oran):
+                gecmisi_ekle(db, sku, u, time.time())
                 u["etiket"] = u.get("etiket", []) + [konu_etiketi(sayfa_adresi(url, 1), u)]
                 if toplanir and marka(u) in toplu:
                     beklet(db, sku, u, eski, en_az_indirim)
@@ -768,6 +1018,8 @@ def tur(db, kategoriler, gonder):
             except Exception as hata:
                 gonderilemeyen += 1
                 yaz(f"Gönderilemedi, sonra yeniden denenecek: {hata}")
+    db.execute("DELETE FROM gecmis WHERE son < ?", (time.time() - GECMIS_SAKLA * 86400,))
+    db.commit()
     kampanya, toplanan, hatali = bekleyenleri_gonder(db, time.time(), tekler, tek_gonder, gonder)
     gonderilemeyen += hatali
     yaz(f"Tur bitti: {len(gorulen)} ürün, {gonderilen} indirim"
@@ -811,9 +1063,9 @@ def main():
         sys.exit("kategoriler.txt içinde geçerli kategori yok.")
 
     if "--deneme" in sys.argv:
-        site = sys.argv[-1]
-        if site in SITELER:
-            kategoriler = [k for k in kategoriler if urlsplit(k[0]).netloc == site]
+        siteler = set(SITE_SINIRI) if sys.argv[-1] == "magazalar" else {sys.argv[-1]}
+        if siteler <= set(SITELER):
+            kategoriler = [k for k in kategoriler if urlsplit(k[0]).netloc in siteler]
         db = veritabani(KLASOR / "deneme.db")
         tur(db, kategoriler, lambda *a: print(kampanya_metni(*a) if isinstance(a[0], list) else mesaj_metni(*a)))
         return

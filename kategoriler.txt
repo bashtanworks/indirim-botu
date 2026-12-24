@@ -1,7 +1,7 @@
-# Her satıra bir kategori adresi (Trendyol, Koton, Mavi, LTB, n11, MediaMarkt, Teknosa, Vatan). Kapatmak için başına # koy.
+# Her satıra bir kategori adresi (tanınan mağazalar bot.py içindeki SITELER'de). Kapatmak için başına # koy.
 # İsteğe bağlı: indirim=3 (en az yüzde kaç indirim), enaz=70000 (en düşük fiyat, TL),
 #               dakika=60 (sayfa en sık kaç dakikada bir okunsun)
-# Bot her kategorinin sonraki sayfalarına da saatte bir bakar: Trendyol ve MediaMarkt ilk 3, Koton ilk 5 sayfa.
+# Bot her kategorinin sonraki sayfalarına da saatte bir bakar: Trendyol ilk 3, Koton ilk 5 sayfa; diğerleri bot.py'deki SAYFALAR'da.
 # sayfa=8 yazılırsa daha arkadaki sayfalara da 3 saatte bir bakar (çok değerlendirilen ürünler kaçmasın).
 # dakika= yazılan kategorilerin arka sayfaları daha seyrek okunur: ilk 3 sayfa iki katı, sonrası dört katı sürede.
 # dakika=180 sayfa=1 yazılanlar az ürünlü ya da şimdiye dek indirim çıkmamış sayfalar (H&M gibi); yer açmak için seyrek okunur.
@@ -270,3 +270,122 @@ https://www.trendyol.com/koton-erkek-t-shirt-x-b38-g2-c73 dakika=60 sayfa=5
 https://www.trendyol.com/koton-erkek-gomlek-x-b38-g2-c75 dakika=60 sayfa=5
 https://www.trendyol.com/koton-erkek-jean-x-b38-g2-c120 dakika=60 sayfa=5
 https://www.trendyol.com/koton-erkek-ceket-x-b38-g2-c1030 dakika=60 sayfa=5
+
+# LC Waikiki
+https://www.lcw.com/erkek-dis-giyim-t-1005 dakika=30
+https://www.lcw.com/erkek-triko-t-8000003 dakika=30
+https://www.lcw.com/erkek-sweatshirt-t-300 dakika=30
+https://www.lcw.com/erkek-tisort-t-345 dakika=30
+https://www.lcw.com/erkek-gomlek-t-158 dakika=30
+https://www.lcw.com/erkek-jean-t-194 dakika=30
+https://www.lcw.com/erkek-pantolon-t-260 dakika=30
+https://www.lcw.com/erkek-esofman-alti-t-3527 dakika=30
+https://www.lcw.com/erkek-sort-t-316 dakika=30
+https://www.lcw.com/erkek-pijama-t-266 dakika=30
+https://www.lcw.com/erkek-corap-t-136 dakika=30
+https://www.lcw.com/erkek-sapka-t-306 dakika=30
+https://www.lcw.com/erkek-boxer-t-2065 dakika=30
+https://www.lcw.com/erkek-canta-t-114 dakika=30
+
+# Colin's
+https://www.colins.com.tr/c/erkek-dis-giyim-1333 dakika=30
+https://www.colins.com.tr/c/erkek-jean-56 dakika=30
+https://www.colins.com.tr/c/erkek-kazak-206 dakika=30
+https://www.colins.com.tr/c/erkek-sweatshirt-177 dakika=30
+https://www.colins.com.tr/c/erkek-hirka-169 dakika=180 sayfa=1
+https://www.colins.com.tr/c/erkek-pantolon-201 dakika=30
+https://www.colins.com.tr/c/erkek-gomlek-1202 dakika=30
+https://www.colins.com.tr/c/erkek-esofman-alti-180 dakika=30
+https://www.colins.com.tr/c/erkek-tisort-630 dakika=30
+https://www.colins.com.tr/c/erkek-sort-210 dakika=180 sayfa=1
+https://www.colins.com.tr/c/erkek-corap-164 dakika=30
+https://www.colins.com.tr/c/erkek-bere-257 dakika=30
+https://www.colins.com.tr/c/erkek-kemer-168 dakika=30
+
+# Kiğılı (tek istekte 250 ürün)
+https://www.kigili.com/collections/erkek-gomlek/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-triko-kazak/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-sweatshirt/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-tisort/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-pantolon/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-mont-kaban/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-palto/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-hirka/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-yelek/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-ceket/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-takim-elbise/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-corap/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-kemer/products.json?limit=250 dakika=60
+https://www.kigili.com/collections/erkek-ayakkabi/products.json?limit=250 dakika=60
+
+# Boyner
+https://www.boyner.com.tr/erkek-mont-x-g3730-c23896554 dakika=30
+https://www.boyner.com.tr/erkek-kaban-x-g3730-c23896552 dakika=30
+https://www.boyner.com.tr/erkek-ceket-x-g3730-c23896547 dakika=30
+https://www.boyner.com.tr/erkek-sweatshirt-x-g3730-c23896616 dakika=30
+https://www.boyner.com.tr/erkek-kazak-x-g3730-c23896614 dakika=30
+https://www.boyner.com.tr/erkek-pantolon-x-g3730-c23896593 dakika=30
+https://www.boyner.com.tr/erkek-denim-pantolon-x-g3730-c23896596 dakika=30
+https://www.boyner.com.tr/erkek-gomlek-x-g3730-c23896609 dakika=30
+https://www.boyner.com.tr/erkek-t-shirt-x-g3730-c23896620 dakika=30
+https://www.boyner.com.tr/erkek-esofman-alti-x-g3730-c23896587 dakika=30
+https://www.boyner.com.tr/erkek-sneaker-x-g3730-c2756 dakika=30
+https://www.boyner.com.tr/erkek-bot-x-g3730-c23896692 dakika=30
+
+# Karaca
+https://www.karaca.com/su-isiticisi-kettle dakika=30
+https://www.karaca.com/cayci-cay-makinesi dakika=30
+https://www.karaca.com/kahve-makineleri dakika=30
+https://www.karaca.com/turk-kahve-makinesi dakika=30
+https://www.karaca.com/fritoz dakika=30
+https://www.karaca.com/tost-makinesi dakika=30
+https://www.karaca.com/smoothie-blender dakika=30
+https://www.karaca.com/mutfak-robotu dakika=30
+https://www.karaca.com/el-mikseri-ve-blenderi dakika=30
+https://www.karaca.com/dikey-supurge dakika=30
+https://www.karaca.com/robot-supurge dakika=30
+https://www.karaca.com/utuler dakika=30
+https://www.karaca.com/tencere-seti dakika=30
+https://www.karaca.com/duduklu-tencere dakika=30
+https://www.karaca.com/tek-tava dakika=30
+
+# Vestel
+https://www.vestel.com.tr/televizyonlar-c-26 dakika=30
+https://www.vestel.com.tr/buzdolabi-c-13 dakika=30
+https://www.vestel.com.tr/camasir-makineleri-c-14 dakika=30
+https://www.vestel.com.tr/bulasik-makineleri-c-11 dakika=30
+https://www.vestel.com.tr/kurutma-makineleri-c-16 dakika=30
+https://www.vestel.com.tr/derin-dondurucular-c-15 dakika=30
+https://www.vestel.com.tr/firinlar-c-2031 dakika=30
+https://www.vestel.com.tr/mikrodalga-firin-c-17 dakika=30
+https://www.vestel.com.tr/elektrikli-supurgeler-c-34 dakika=30
+https://www.vestel.com.tr/kahve-makineleri-c-1350 dakika=30
+https://www.vestel.com.tr/icecek-hazirlama-c-1978 dakika=30
+https://www.vestel.com.tr/karistirici-ve-dograyici-c-1988 dakika=30
+https://www.vestel.com.tr/elektrikli-pisiriciler-c-1979 dakika=30
+https://www.vestel.com.tr/klimalar-c-40 dakika=30
+
+# Itopya (tek istekte 100 ürün)
+https://www.itopya.com/monitor_k5?pg=5 dakika=30
+https://www.itopya.com/notebook_k14?pg=5 indirim=5 dakika=30
+https://www.itopya.com/tablet_k24?pg=5 indirim=4 dakika=180
+https://www.itopya.com/ekran-karti_k11?pg=5 dakika=30
+https://www.itopya.com/islemci_k8?pg=5 dakika=30
+https://www.itopya.com/ram_k10?pg=5 dakika=30
+https://www.itopya.com/ssd_k20?pg=5 dakika=30
+https://www.itopya.com/kulaklik_k18?pg=5 dakika=30
+https://www.itopya.com/klavye_k6?pg=5 dakika=30
+https://www.itopya.com/mouse_k15?pg=5 dakika=30
+https://www.itopya.com/konsollar_k74?pg=5 dakika=30
+
+# Ayakkabı mağazaları: yalnızca adidas, Nike, Puma, Slazenger ve New Balance'ın erkek ayakkabıları izlenir
+https://www.superstep.com.tr/erkek-ayakkabi/ dakika=30
+https://www.sportive.com.tr/adidas-erkek-ayakkabi/ dakika=30
+https://www.sportive.com.tr/nike-erkek-ayakkabi/ dakika=30
+https://www.sportive.com.tr/puma-erkek-ayakkabi/ dakika=30
+https://www.sportive.com.tr/new-balance/ dakika=30
+https://www.korayspor.com/adidas-erkek-ayakkabi/ dakika=30
+https://www.korayspor.com/erkek-nike-ayakkabi/ dakika=30
+https://www.korayspor.com/erkek-puma-ayakkabilari/ dakika=30
+https://www.korayspor.com/newbalance-erkek-ayakkabi/ dakika=30
+https://www.korayspor.com/slazenger/ dakika=60 sayfa=1
