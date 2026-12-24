@@ -327,6 +327,23 @@ class FiyatTesti(unittest.TestCase):
         fiyat[21] = 50
         self.assertEqual(len(don()), 1)                          # yeniden inince haber verilir
 
+    def test_kampanya_sayfalara_yayilinca(self):
+        """Sınır tur boyunca sayılır: ilk sayfadan ayrı gidenler de hesaba katılır."""
+        for ilk, sonra, beklenen in ((2, 4, ["tek"] * 2 + [4]), (4, 2, ["tek"] * 4 + [2]), (4, 1, ["tek"] * 5), (2, 2, ["tek"] * 4)):
+            with self.subTest(ilk=ilk, sonra=sonra):
+                self.db.close(); self.db = bot.veritabani(":memory:")
+                fiyat, don = self.kampanya_kur()
+                bot.kategoriyi_cek = lambda url: {
+                    f"{url}{i}": {"ad": "Defacto Mont", "url": f"https://www.trendyol.com/x-p-{i}", "fiyat": f, "satis": 1}
+                    for i, f in fiyat.items() if (i < 10) == ("mont" in url)}
+                k = [(f"https://www.trendyol.com/{a}", 10, 0, 0) for a in ("mont-x-c1", "pantolon-x-c2")]
+                giden, g = [], lambda *a: giden.append(len(a[0]) if isinstance(a[0], list) else "tek")
+                bot.tur(self.db, k, g)
+                for i in range(ilk): fiyat[i] = 50
+                for i in range(sonra): fiyat[10 + i] = 50
+                bot.tur(self.db, k, g)
+                self.assertEqual(giden, beklenen)
+
     def test_kampanya_gonderilemezse_kaybolmaz(self):
         fiyat, don = self.kampanya_kur()
         for i in range(10): fiyat[i] = 50

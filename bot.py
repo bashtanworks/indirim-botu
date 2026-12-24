@@ -503,8 +503,11 @@ def bekleyeni_guncelle(db, sku, fiyat):
         db.execute("DELETE FROM bekleyen WHERE sku=?", (sku,))
 
 
-def bekleyenleri_gonder(db, simdi, tek_gonder, toplu_gonder):
-    """Süresi gelen markaların indirimlerini gönderir. (toplu mesaj, içindeki ürün, gönderilemeyen) döndürür."""
+def bekleyenleri_gonder(db, simdi, tekler, tek_gonder, toplu_gonder):
+    """Süresi gelen markaların indirimlerini gönderir. (toplu mesaj, içindeki ürün, gönderilemeyen) döndürür.
+
+    tekler: {marka: bu turda ayrı mesajla gidenler}. Sınır onlarla birlikte sayılır.
+    """
     mesaj = urun_sayisi = hatali = 0
     for ad, in db.execute("SELECT DISTINCT marka FROM bekleyen ORDER BY marka").fetchall():
         son = db.execute("SELECT zaman FROM kampanya WHERE marka=?", (ad,)).fetchone()
@@ -515,7 +518,7 @@ def bekleyenleri_gonder(db, simdi, tek_gonder, toplu_gonder):
         liste = [({"ad": a, "url": u, "fiyat": y, "etiket": json.loads(t)}, e, o)
                  for _, a, u, y, e, o, t in satirlar]
         try:
-            if len(liste) > KAMPANYA_SINIRI:
+            if len(liste) > 1 and len(liste) + tekler[ad] > KAMPANYA_SINIRI:
                 toplu_gonder(liste)
                 db.execute("INSERT OR REPLACE INTO kampanya VALUES (?,?)", (ad, simdi))
                 db.execute("DELETE FROM bekleyen WHERE marka=?", (ad,))
@@ -646,7 +649,7 @@ def sirasi_gelenler(db, kategoriler, simdi):
 def tur(db, kategoriler, gonder):
     """(denenen sayfa, okunan ürün, gönderilemeyen mesaj) döndürür."""
     gorulen, denenen, gonderilen, gonderilemeyen, son_istek = set(), 0, 0, 0, {}
-    ertelenen, marka_sayisi = 0, Counter()
+    ertelenen, marka_sayisi, tekler = 0, Counter(), Counter()
     # Az önce toplu mesajı giden markanın yeni indirimleri de toplanır, en çok KAMPANYA_ARA kadar bekler.
     toplu = {m for m, in db.execute("SELECT marka FROM kampanya WHERE zaman > ?", (time.time() - KAMPANYA_ARA,))}
     bekleyen = {s for s, in db.execute("SELECT sku FROM bekleyen")}
@@ -714,6 +717,8 @@ def tur(db, kategoriler, gonder):
                     beklet(db, sku, u, eski, en_az_indirim)
                 else:
                     tek_gonder(u, eski, oran)
+                    if toplanir:
+                        tekler[marka(u)] += 1
 
             try:
                 fiyati_isle(db, sku, urun, time.time(), en_az_indirim, isle, en_az_fiyat)
@@ -722,7 +727,7 @@ def tur(db, kategoriler, gonder):
             except Exception as hata:
                 gonderilemeyen += 1
                 yaz(f"Gönderilemedi, sonra yeniden denenecek: {hata}")
-    kampanya, toplanan, hatali = bekleyenleri_gonder(db, time.time(), tek_gonder, gonder)
+    kampanya, toplanan, hatali = bekleyenleri_gonder(db, time.time(), tekler, tek_gonder, gonder)
     gonderilemeyen += hatali
     yaz(f"Tur bitti: {len(gorulen)} ürün, {gonderilen} indirim"
         + (f", {kampanya} toplu mesajda {toplanan} indirim" if kampanya else "")
