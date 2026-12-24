@@ -369,14 +369,18 @@ def kategoriyi_cek(url):
     istek = urllib.request.Request(url, headers={"User-Agent": KIMLIK})
     try:
         with urllib.request.urlopen(istek, timeout=30) as yanit:
-            sayfa = yanit.read().decode("utf-8", "replace")
+            sayfa, son_adres = yanit.read().decode("utf-8", "replace"), yanit.url
     except urllib.error.HTTPError as hata:
         if hata.code in (401, 403, 429):
             raise SiteEngeli(f"HTTP {hata.code}") from None
         if hata.code == 404 and sayfa_no(url) > 1:
             return {}  # kategori bu kadar uzun değil
         raise
-    return AYIKLAYICILAR.get(urlsplit(url).netloc, json_ld_ayikla)(sayfa, url)
+    urunler = AYIKLAYICILAR.get(urlsplit(url).netloc, json_ld_ayikla)(sayfa, url)
+    if not urunler and sayfa_no(url) == 1:  # sebebi günlükten anlaşılsın
+        baslik = re.search(r"<title[^>]*>([^<]*)", sayfa)
+        yaz(f"Ürünsüz sayfa: {len(sayfa)} karakter, adres {son_adres}, başlık {baslik.group(1).strip()[:80] if baslik else 'yok'}")
+    return urunler
 
 
 # ---------- fiyat takibi ----------
