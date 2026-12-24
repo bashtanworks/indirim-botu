@@ -577,8 +577,19 @@ def satis_etiketleri(sayfa, no):
     stok = json.loads(es.group(1)) if es else {}
     if stok.get("sellingOut"):
         adet = stok.get("availableQuantity")
-        etiket.append(f"⏳ Son {adet} ürün" if adet and stok.get("showSellingOutQuantity") else "⏳ Tükeniyor")
+        beden = secili_beden(sayfa)  # Trendyol'un verdiği adet yalnızca sayfada seçili gelen bedenindir
+        etiket.append((f"⏳ {beden} bedende son {adet} ürün" if beden else f"⏳ Son {adet} ürün") if adet and stok.get("showSellingOutQuantity")
+                      else f"⏳ {beden} beden tükeniyor" if beden else "⏳ Tükeniyor")
     return satici_etiketleri(sayfa) + etiket
+
+
+def secili_beden(sayfa):
+    """Birden çok bedeni stokta olan üründe sayfanın seçili getirdiği beden, yoksa None."""
+    es = re.search(r'"merchantListing":(?=\{)', sayfa)
+    ilan = json.JSONDecoder().raw_decode(sayfa, es.end())[0] if es else {}
+    ozellik = ((ilan.get("winnerVariant") or {}).get("variantAttributes") or [{}])[0]
+    stokta = [v for v in ilan.get("variants") or [] if v.get("inStock")]
+    return ozellik.get("attributeValue") if ozellik.get("attributeName") == "Beden" and len(stokta) > 1 else None
 
 
 def satici_etiketleri(sayfa):

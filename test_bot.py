@@ -278,6 +278,15 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(boyner("40-45", "36-40"), "📏 Beden: 40-45, 36-40")         # sırası bilinmeyen, sitenin sırasıyla kalır
         for bos in ((), ("STD",), ("Tek Ebat",), ("Standart",), ("-",)): self.assertIsNone(boyner(*bos))
 
+    def test_son_urun_hangi_bedende(self):
+        def oku(ad, *stok, goster=True):
+            ilan = {"merchant": {}, "variants": [{"value": b, "inStock": s} for b, s in stok], "winnerVariant": {"variantAttributes": [{"attributeName": ad, "attributeValue": "S"}]}}
+            return bot.satis_etiketleri(f'"merchantListing":{json.dumps(ilan)},"listings":{{"7":{{"a":{{"availableQuantity":2,"sellingOut":true,"showSellingOutQuantity":{json.dumps(goster)}}}}}}}', "7")
+        self.assertEqual(oku("Beden", ("S", True), ("M", True)), ["⏳ S bedende son 2 ürün"])
+        self.assertEqual(oku("Beden", ("S", True), ("M", True), goster=False), ["⏳ S beden tükeniyor"])
+        self.assertEqual(oku("Beden", ("S", True), ("M", False)), ["⏳ Son 2 ürün"])  # tek beden kalmış
+        self.assertEqual(oku("Dahili Hafıza", ("S", True), ("M", True)), ["⏳ Son 2 ürün"])
+
     def test_beden_mesajda(self):
         istenen = []; self.addCleanup(setattr, bot, "SAYFA_ARASI", bot.SAYFA_ARASI); bot.SAYFA_ARASI = 0
         def ac(istek, timeout): istenen.append(istek.full_url); return io.BytesIO(self.BEDEN_SAYFALARI[bot.urlsplit(istek.full_url).netloc].encode())
