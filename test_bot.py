@@ -552,20 +552,7 @@ class FiyatTesti(unittest.TestCase):
                          {"text": "🛒 Ürüne git", "url": "https://www.trendyol.com/x-p-1"})
         self.assertNotIn("reply_markup", giden[1]); self.assertIn("🔥 <b>%35", giden[1]["text"]); self.assertEqual(len(giden), 2)
         bot.mesaj_gonder(a, [({"ad": "A", "url": "https://www.koton.com/a", "fiyat": 80}, 100, 20.0)] * 5)
-        self.assertEqual([x["text"] for x in giden[2]["reply_markup"]["inline_keyboard"][0]], ["📤 Paylaş"])
-        self.assertIn("5 üründe indirim</b> · Koton", giden[3]["text"])
-
-    def test_paylas_dugmesi(self):
-        from urllib.parse import parse_qs
-        urun = {"ad": "Çay & Kahve %100 <b>", "url": "https://www.trendyol.com/x-p-1", "fiyat": 1600.0}
-        def coz(satir):
-            u = bot.urlsplit(satir[-1]["url"]); self.assertEqual((u.netloc, u.path), ("t.me", "/share/url"))
-            return {k: v[0] for k, v in parse_qs(u.query, strict_parsing=True).items()}
-        self.assertEqual(coz(bot.dugmeler([(urun, 2000, 20.0)])), {
-            "url": urun["url"], "text": "%20 indirim: Çay & Kahve %100 <b>\n2.000 TL yerine 1.600 TL\n\nDaha fazla indirim: https://t.me/indirimfinder1"})
-        self.assertEqual(coz(bot.dugmeler([(urun, 2000, 20.0)] * 7)), {
-            "url": "https://t.me/indirimfinder1", "text": "Çay · Trendyol: 7 üründe indirim, en çok %20"})
-        self.assertEqual([x["text"] for x in bot.dugmeler([(urun, 2000, 20.0)], bitti=True)], ["🛒 Ürüne git"])
+        self.assertNotIn("reply_markup", giden[2]); self.assertIn("5 üründe indirim</b> · Koton", giden[2]["text"])
 
     def bitis_kur(self, adet=1):
         """adet ürünü 2.000 TL'den izler; don({no: fiyat}) yeni tur döndürür. Mesajlar 1, 2, 3… diye numaralanır."""
@@ -638,6 +625,7 @@ class FiyatTesti(unittest.TestCase):
         urun = {"ad": "Kettle <1>", "url": "https://www.karaca.com/urun/a", "fiyat": 1600.0, "etiket": ["⭐ 4,5", "#mutfak"]}
         self.assertEqual(bot.mesaj_gonder(a, urun, 2000, 20.0), 57)
         self.assertIn("<b>1.600 TL</b>\n💰 400 TL daha ucuz\n", istekler[0][1]["text"])
+        self.assertEqual([x["text"] for x in istekler[0][1]["reply_markup"]["inline_keyboard"][0]], ["🛒 Ürüne git"])
         bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1950.0, True)
         yol, g = istekler[1]
         self.assertEqual((yol, g["message_id"], len(g["reply_markup"]["inline_keyboard"][0])), ("editMessageText", 57, 1))

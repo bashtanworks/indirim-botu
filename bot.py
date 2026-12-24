@@ -22,7 +22,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote, urlencode, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 KLASOR = Path(__file__).resolve().parent
 KIMLIK = "FiyatTakipBot/0.1"
@@ -101,7 +101,6 @@ BITIS_GUN = 14           # gönderilen mesaj bu kadar gün izlenir; fiyat geri �
 BITIS_PAYI = 0.5         # düşüşün bundan azı kaldıysa indirim bitmiş sayılır
 BITIS_DONUS = 0.9        # en az bu kadarı geri geldiyse mesaj eski haline döner (sınırda gidip gelmesin)
 BITIS_SINIRI = 10        # bir turda en çok bu kadar eski mesaj düzenlenir, kalanı sonraki tura kalır
-KANAL_ADRESI = "https://t.me/indirimfinder1"
 
 # alan adı: (görünen ad, izin verilen adres yolu, ürün adresindeki numara)
 SITELER = {
@@ -944,20 +943,9 @@ def kampanya_metni(liste, bitti=False):
             + "\n<i>Fiyatlar değişebilir.</i>")
 
 
-def dugmeler(liste, bitti=False):
-    """Mesajın altındaki düğmeler: ürüne gitme (tek üründe) ve arkadaşına gönderme (indirim sürüyorsa)."""
-    urun, eski, oran = liste[0]
-    satir = [{"text": "🛒 Ürüne git", "url": urun["url"]}] if len(liste) == 1 else []
-    if not bitti:
-        if len(liste) == 1:
-            adres = urun["url"]
-            yazi = (f"%{int(oran)} indirim: {urun['ad'][:120]}\n{tl(eski)} yerine {tl(urun['fiyat'])}\n\n"
-                    f"Daha fazla indirim: {KANAL_ADRESI}")
-        else:
-            adres, yazi = KANAL_ADRESI, f"{marka(urun)}: {len(liste)} üründe indirim, en çok %{int(oran)}"
-        satir.append({"text": "📤 Paylaş", "url": "https://t.me/share/url?" + urlencode(
-            {"url": adres, "text": yazi}, quote_via=quote)})
-    return satir
+def dugmeler(liste):
+    """Tek ürünlük mesajın altındaki düğme; toplu mesajda düğme yoktur."""
+    return [{"text": "🛒 Ürüne git", "url": liste[0][0]["url"]}] if len(liste) == 1 else None
 
 
 def mesaj_gonder(ayar, *a):
@@ -977,7 +965,7 @@ def mesaj_duzenle(ayar, no, liste, son, bitti):
         urun, eski, _ = liste[0]
         liste = [({**urun, "fiyat": son}, eski, (eski - son) / eski * 100)]
         metin = mesaj_metni(*liste[0])
-    telegrama_gonder(ayar, metin, dugmeler(liste, bitti), no)
+    telegrama_gonder(ayar, metin, dugmeler(liste), no)
 
 
 def telegrama_gonder(ayar, metin, dugme=None, no=None):
