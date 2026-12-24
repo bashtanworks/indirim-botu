@@ -161,7 +161,9 @@ class FiyatTesti(unittest.TestCase):
                 self.db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (x[0], simdi))
                 site = bot.urlsplit(x[0]).netloc
                 sayi[site] = sayi.get(site, 0) + 1
-            self.assertLessEqual(max(sayi.values()) * bot.SAYFA_ARASI, 300)
+            # GitHub'da ölçülen: 30 sayfalık tur, kurulumla birlikte 5 dakika (sayfa başına 10 sn).
+            # 10 dakikalık aralığa en az 2 dakika payla sığmalı.
+            self.assertLessEqual(max(sayi.values()) * (bot.SAYFA_ARASI + 2), 480)
             simdi += 600
         self.assertEqual(set(okundu), {x[0] for x in k})
         self.assertTrue(all(len(okundu[x[0]]) == 36 for x in k if x[3] == 0))

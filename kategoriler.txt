@@ -14,45 +14,45 @@ https://www.trendyol.com/beyaz-esya-x-c103613 sayfa=8
 https://www.trendyol.com/dik-supurge-x-c109454 sayfa=8
 https://www.trendyol.com/kahve-makinesi-x-c1079 sayfa=8
 https://www.trendyol.com/televizyon-x-c104156 sayfa=8
-https://www.trendyol.com/bluetooth-kulaklik-x-c108626
-https://www.trendyol.com/akilli-saat-x-c1240
-https://www.trendyol.com/laptop-x-c103108 indirim=5
-https://www.trendyol.com/robot-supurge-x-c109453
-https://www.trendyol.com/erkek-spor-ayakkabi-x-g2-c109
+https://www.trendyol.com/bluetooth-kulaklik-x-c108626 sayfa=8
+https://www.trendyol.com/akilli-saat-x-c1240 sayfa=8
+https://www.trendyol.com/laptop-x-c103108 indirim=5 sayfa=8
+https://www.trendyol.com/robot-supurge-x-c109453 sayfa=8
+https://www.trendyol.com/erkek-spor-ayakkabi-x-g2-c109 sayfa=8
 
 # Erkek giyim: DeFacto, H&M, Bershka, Pull&Bear (kendi siteleri botu engellediği için Trendyol sayfaları)
-https://www.trendyol.com/defacto-erkek-sweatshirt-x-b37-g2-c1179 dakika=60
-https://www.trendyol.com/defacto-erkek-mont-x-b37-g2-c118 dakika=60
-https://www.trendyol.com/defacto-erkek-pantolon-x-b37-g2-c70 dakika=60
-https://www.trendyol.com/defacto-erkek-kazak-x-b37-g2-c1092 dakika=60
-https://www.trendyol.com/defacto-erkek-sapka-x-b37-g2-c1181 dakika=60
-https://www.trendyol.com/defacto-erkek-bere-x-b37-g2-c1015 dakika=60
-https://www.trendyol.com/defacto-erkek-corap-x-b37-g2-c1038 dakika=60
-https://www.trendyol.com/defacto-erkek-t-shirt-x-b37-g2-c73 dakika=60
-https://www.trendyol.com/h-m-erkek-sweatshirt-x-b166933-g2-c1179 dakika=60
+https://www.trendyol.com/defacto-erkek-sweatshirt-x-b37-g2-c1179 dakika=60 sayfa=8
+https://www.trendyol.com/defacto-erkek-mont-x-b37-g2-c118 dakika=60 sayfa=8
+https://www.trendyol.com/defacto-erkek-pantolon-x-b37-g2-c70 dakika=60 sayfa=8
+https://www.trendyol.com/defacto-erkek-kazak-x-b37-g2-c1092 dakika=60 sayfa=8
+https://www.trendyol.com/defacto-erkek-sapka-x-b37-g2-c1181 dakika=60 sayfa=8
+https://www.trendyol.com/defacto-erkek-bere-x-b37-g2-c1015 dakika=60 sayfa=8
+https://www.trendyol.com/defacto-erkek-corap-x-b37-g2-c1038 dakika=60 sayfa=8
+https://www.trendyol.com/defacto-erkek-t-shirt-x-b37-g2-c73 dakika=60 sayfa=8
+https://www.trendyol.com/h-m-erkek-sweatshirt-x-b166933-g2-c1179 dakika=60 sayfa=8
 # Trendyol bu sayfayı 403 ile reddediyor: https://www.trendyol.com/h-m-erkek-mont-x-b166933-g2-c118 dakika=60
-https://www.trendyol.com/h-m-erkek-pantolon-x-b166933-g2-c70 dakika=60
-https://www.trendyol.com/h-m-erkek-kazak-x-b166933-g2-c1092 dakika=60
-https://www.trendyol.com/h-m-erkek-sapka-x-b166933-g2-c1181 dakika=60
-https://www.trendyol.com/h-m-erkek-bere-x-b166933-g2-c1015 dakika=60
-https://www.trendyol.com/h-m-erkek-corap-x-b166933-g2-c1038 dakika=60
-https://www.trendyol.com/h-m-erkek-t-shirt-x-b166933-g2-c73 dakika=60
-https://www.trendyol.com/bershka-erkek-sweatshirt-x-b486-g2-c1179 dakika=60
-https://www.trendyol.com/bershka-erkek-mont-x-b486-g2-c118 dakika=60
-https://www.trendyol.com/bershka-erkek-pantolon-x-b486-g2-c70 dakika=60
-https://www.trendyol.com/bershka-erkek-kazak-x-b486-g2-c1092 dakika=60
-https://www.trendyol.com/bershka-erkek-sapka-x-b486-g2-c1181 dakika=60
+https://www.trendyol.com/h-m-erkek-pantolon-x-b166933-g2-c70 dakika=60 sayfa=8
+https://www.trendyol.com/h-m-erkek-kazak-x-b166933-g2-c1092 dakika=60 sayfa=8
+https://www.trendyol.com/h-m-erkek-sapka-x-b166933-g2-c1181 dakika=60 sayfa=8
+https://www.trendyol.com/h-m-erkek-bere-x-b166933-g2-c1015 dakika=60 sayfa=8
+https://www.trendyol.com/h-m-erkek-corap-x-b166933-g2-c1038 dakika=60 sayfa=8
+https://www.trendyol.com/h-m-erkek-t-shirt-x-b166933-g2-c73 dakika=60 sayfa=8
+https://www.trendyol.com/bershka-erkek-sweatshirt-x-b486-g2-c1179 dakika=60 sayfa=8
+https://www.trendyol.com/bershka-erkek-mont-x-b486-g2-c118 dakika=60 sayfa=8
+https://www.trendyol.com/bershka-erkek-pantolon-x-b486-g2-c70 dakika=60 sayfa=8
+https://www.trendyol.com/bershka-erkek-kazak-x-b486-g2-c1092 dakika=60 sayfa=8
+https://www.trendyol.com/bershka-erkek-sapka-x-b486-g2-c1181 dakika=60 sayfa=8
 # Trendyol bu sayfayı 403 ile reddediyor: https://www.trendyol.com/bershka-erkek-bere-x-b486-g2-c1015 dakika=60
-https://www.trendyol.com/bershka-erkek-corap-x-b486-g2-c1038 dakika=60
-https://www.trendyol.com/bershka-erkek-t-shirt-x-b486-g2-c73 dakika=60
-https://www.trendyol.com/pull-bear-erkek-sweatshirt-x-b592-g2-c1179 dakika=60
-https://www.trendyol.com/pull-bear-erkek-mont-x-b592-g2-c118 dakika=60
-https://www.trendyol.com/pull-bear-erkek-pantolon-x-b592-g2-c70 dakika=60
-https://www.trendyol.com/pull-bear-erkek-kazak-x-b592-g2-c1092 dakika=60
-https://www.trendyol.com/pull-bear-erkek-sapka-x-b592-g2-c1181 dakika=60
+https://www.trendyol.com/bershka-erkek-corap-x-b486-g2-c1038 dakika=60 sayfa=8
+https://www.trendyol.com/bershka-erkek-t-shirt-x-b486-g2-c73 dakika=60 sayfa=8
+https://www.trendyol.com/pull-bear-erkek-sweatshirt-x-b592-g2-c1179 dakika=60 sayfa=8
+https://www.trendyol.com/pull-bear-erkek-mont-x-b592-g2-c118 dakika=60 sayfa=8
+https://www.trendyol.com/pull-bear-erkek-pantolon-x-b592-g2-c70 dakika=60 sayfa=8
+https://www.trendyol.com/pull-bear-erkek-kazak-x-b592-g2-c1092 dakika=60 sayfa=8
+https://www.trendyol.com/pull-bear-erkek-sapka-x-b592-g2-c1181 dakika=60 sayfa=8
 # Trendyol bu sayfayı 403 ile reddediyor: https://www.trendyol.com/pull-bear-erkek-bere-x-b592-g2-c1015 dakika=60
-https://www.trendyol.com/pull-bear-erkek-corap-x-b592-g2-c1038 dakika=60
-https://www.trendyol.com/pull-bear-erkek-t-shirt-x-b592-g2-c73 dakika=60
+https://www.trendyol.com/pull-bear-erkek-corap-x-b592-g2-c1038 dakika=60 sayfa=8
+https://www.trendyol.com/pull-bear-erkek-t-shirt-x-b592-g2-c73 dakika=60 sayfa=8
 
 # Erkek giyim: Koton
 https://www.koton.com/sezonun-cok-satanlari/?attributes_filterable_gender=Erkek

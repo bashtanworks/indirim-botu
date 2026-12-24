@@ -37,7 +37,7 @@ IZINLI_SORGU = {("www.koton.com", "attributes_filterable_gender=Erkek"),
                 ("www.n11.com", "m=Apple"), ("www.n11.com", "m=Samsung")}
 ARKA_SAYFA_DAKIKA = 60   # 2. ve sonraki sayfaların en sık okunma aralığı
 EK_SAYFA_DAKIKA = 180    # kategoriler.txt'te sayfa=8 ile istenen daha arkadaki sayfalar
-SITE_SAYFA_SINIRI = 30   # bir turda aynı siteden en çok bu kadar sayfa okunur
+SITE_SAYFA_SINIRI = 44   # bir turda aynı siteden en çok bu kadar sayfa okunur
 ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
