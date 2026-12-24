@@ -596,10 +596,13 @@ def tur(db, kategoriler, gonder):
 
 
 def github_calisiyor():
-    """Son 90 dakikada GitHub'da kendiliğinden başlamış başarılı tur var mı? Bilinmiyorsa None."""
+    """Son 90 dakikada GitHub'da başlamış başarılı tur var mı? Bilinmiyorsa None.
+
+    Turları cron-job.org da başlattığı için neyin başlattığına bakılmaz.
+    """
     istek = urllib.request.Request(
-        f"https://api.github.com/repos/{GITHUB_DEPO}/actions/runs"
-        "?event=schedule&status=success&per_page=1", headers={"User-Agent": KIMLIK})
+        f"https://api.github.com/repos/{GITHUB_DEPO}/actions/workflows/bot.yml/runs"
+        "?status=success&per_page=1", headers={"User-Agent": KIMLIK})
     try:
         with urllib.request.urlopen(istek, timeout=20) as yanit:
             turlar = json.load(yanit)["workflow_runs"]

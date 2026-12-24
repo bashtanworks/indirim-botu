@@ -2,6 +2,7 @@ name: İndirim botu
 
 on:
   schedule:
+    # Turları cron-job.org 10 dakikada bir başlatır; bu zamanlayıcı yalnızca o durursa devreye giren yedektir.
     - cron: "4-59/10 * * * *"   # 24 saat, 10 dakikada bir (depo yeniden gizli yapılırsa "7,37 * * * *" olmalı, yoksa kota biter)
   workflow_dispatch:
     inputs:
@@ -22,6 +23,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       gece: ${{ steps.bak.outputs.gece }}
+      yedek: ${{ steps.bak.outputs.yedek }}
     steps:
       - id: bak
         env:
@@ -31,10 +33,19 @@ jobs:
             --jq '[.workflow_runs[] | select(.status != "completed")] | length')
           echo "Süren veya bekleyen gece turu: $gece"
           echo "gece=$gece" >> "$GITHUB_OUTPUT"
+          # Son 15 dakikada cron-job.org bir tur başlattıysa yedeğe gerek yok. Sayı alınamazsa tur yine çalışır.
+          son=0
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            sinir=$(date -u -d "15 minutes ago" +%Y-%m-%dT%H:%M:%SZ)
+            son=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/bot.yml/runs?event=workflow_dispatch&per_page=5" \
+              --jq "[.workflow_runs[] | select(.created_at > \"$sinir\")] | length") || son=0
+            echo "Son 15 dakikada başlatılan tur: $son"
+          fi
+          echo "yedek=$son" >> "$GITHUB_OUTPUT"
 
   kontrol:
     needs: sira
-    if: ${{ inputs.test_mesaji || needs.sira.outputs.gece == '0' }}
+    if: ${{ inputs.test_mesaji || (needs.sira.outputs.gece == '0' && needs.sira.outputs.yedek == '0') }}
     concurrency:
       group: ${{ inputs.test_mesaji && format('test-{0}', github.run_id) || 'indirim-botu' }}
     runs-on: ubuntu-latest
