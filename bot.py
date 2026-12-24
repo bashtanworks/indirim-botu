@@ -61,7 +61,9 @@ ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki 
 ENGEL_EN_UZUN = 6 * 3600
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
 KAMPANYA_SINIRI = 4      # aynı markadan bir turda bundan çok indirim çıkarsa hepsi tek mesajda toplanır
-KAMPANYA_LISTE = 10      # toplu mesajda gösterilen ürün; kalanların yalnızca sayısı yazılır
+KAMPANYA_LISTE = 10      # toplu mesajda açıkta duran ürün; kalanlar dokununca açılan bölümdedir
+MESAJ_BOYU = 3900        # Telegram'ın sınırı 4096 karakter ve 100 biçim (bağlantı, kalın yazı…);
+MESAJ_BICIMI = 90        # sığmayan ürünler ikinci bir toplu mesajla gider
 KAMPANYA_ARA = 3600      # aynı markanın iki toplu mesajı arasındaki en kısa süre (saniye)
 KAMPANYA_ESIGI = 10      # indirim sınırı bundan düşük kategoriler (telefon, tablet, laptop) toplanmaz, hemen gider
 ALEV = 30                # yüzde kaç ve üstü indirim 🔥 ile gösterilir
@@ -96,6 +98,7 @@ MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
 GECMIS_GUN = 30          # mesajda bu kadar günlük fiyat geçmişine bakılır
 GECMIS_EN_AZ = 3         # ürün bundan az gündür izleniyorsa geçmiş yazılmaz
+ZAM_OLAGAN_GUN = 7       # ucuzken izlemeye aldığımız ürünün zamlı fiyatı bu kadar gün sürmeden olağan sayılmaz
 GECMIS_SAKLA = 60        # bu kadar gündür görülmeyen fiyatlar silinir
 BITIS_GUN = 14           # gönderilen mesaj bu kadar gün izlenir; fiyat geri çıkarsa "İndirim bitti" diye düzenlenir
 BITIS_PAYI = 0.5         # düşüşün bundan azı kaldıysa indirim bitmiş sayılır
@@ -579,7 +582,7 @@ def trendyol_etiketleri(sayfa):
 
 
 def satis_etiketleri(sayfa, no):
-    """Trendyol ürün sayfasından son 3 günün satışı, sepet sayısı ve azalan stok."""
+    """Trendyol ürün sayfasından satıcı, son 3 günün satışı, sepet sayısı ve azalan stok."""
     etiket = []
     es = re.search(r'"socialProofs":\{"' + no + r'":(\[.*?\])\}', sayfa)
     bilgi = {x["key"]: x["value"] for x in json.loads(es.group(1))} if es else {}
@@ -593,6 +596,21 @@ def satis_etiketleri(sayfa, no):
     if stok.get("sellingOut"):
         adet = stok.get("availableQuantity")
         etiket.append(f"⏳ Son {adet} ürün" if adet and stok.get("showSellingOutQuantity") else "⏳ Tükeniyor")
+    return satici_etiketleri(sayfa) + etiket
+
+
+def satici_etiketleri(sayfa):
+    yer = re.search(r'"merchantListing":(?=\{)', sayfa)
+    if not yer:
+        return []
+    ilan = json.JSONDecoder().raw_decode(sayfa, yer.end())[0]
+    satici = ilan.get("merchant") or {}
+    etiket = []
+    if satici.get("name"):
+        puan = (satici.get("sellerScore") or {}).get("value")
+        etiket.append(f"🏪 Satıcı: {satici['name']}" + (f" ({puan} puan)".replace(".", ",") if puan else ""))
+    if (ilan.get("winnerVariant") or {}).get("freeCargo") is True:
+        etiket.append("🚚 Kargo bedava")
     return etiket
 
 
@@ -676,6 +694,11 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS gonderi_urun (no INTEGER, sku TEXT, eski REAL, yeni REAL, son REAL, bitti INTEGER,"
                " PRIMARY KEY (no, sku)) WITHOUT ROWID")
     db.execute("CREATE INDEX IF NOT EXISTS gonderi_sku ON gonderi_urun (sku)")
+    if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+        # Önceki toplu mesajlar yalnızca ilk 10 ürünü gösteriyordu; hepsi görünsün diye bir kez düzenlenir.
+        db.execute("UPDATE gonderi SET bitti=-1 WHERE json_array_length(liste) > ?", (KAMPANYA_LISTE,))
+        db.execute("PRAGMA user_version = 1")
+        db.commit()
     return db
 
 
@@ -708,11 +731,41 @@ def gecmisi_ekle(db, sku, urun, simdi):
         urun["etiket"] = [yeni] + [e for e in etiketler if not e.startswith("🔻")]
 
 
+def eski_fiyat(db, sku, fiyat, referans, en_az_indirim, simdi):
+    """İndirimin hesaplanacağı (eski fiyat, sahte mi) ikilisini fiyat geçmişinden bulur.
+
+    Önce zam yapılıp sonra eski düzeyine indirilen fiyat sahte indirimdir. Olağan fiyat, son 30 günde
+    en uzun süre geçerli olandır (ağırlıklı ortanca). Arada bir yapılan gerçek indirim bu yüzden elenmez.
+    """
+    satirlar = db.execute("SELECT ilk, son, fiyat FROM gecmis WHERE sku=? AND son>=? ORDER BY ilk",
+                          (sku, simdi - GECMIS_GUN * 86400)).fetchall()
+    donemler = [(min(sonraki[0], son + 86400) - max(ilk, simdi - GECMIS_GUN * 86400), f)
+                for (ilk, son, f), sonraki in zip(satirlar, satirlar[1:])]  # son satır bugünkü fiyat
+    if not any(a[1] < b[1] for a, b in zip(donemler, donemler[1:])):
+        return referans, False  # izlediğimiz sürede zam olmamış
+
+    def yeterli(f):
+        return (f - fiyat) / f * 100 >= en_az_indirim
+
+    yari, toplam, olagan = sum(sure for sure, _ in donemler) / 2, 0, referans
+    for sure, f in sorted(donemler, key=lambda x: x[1]):
+        toplam += sure
+        if toplam >= yari:
+            olagan = f
+            break
+    ilk_ucuz = next((i for i, (_, f) in enumerate(donemler) if not yeterli(f)), None)
+    if ilk_ucuz is not None and any(yeterli(f) for _, f in donemler[ilk_ucuz:]):
+        zamli = sum(sure for sure, f in donemler if yeterli(f))
+        if not yeterli(olagan) or (ilk_ucuz == 0 and zamli < ZAM_OLAGAN_GUN * 86400):
+            return max([fiyat] + [f for _, f in donemler if not yeterli(f)]), True
+    return (min(olagan, referans) if yeterli(olagan) else referans), False
+
+
 def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder, en_az_fiyat=0):
-    """Referansa göre yeterli indirim varsa gonder(urun, eski, oran) çağırır.
+    """Referansa göre yeterli indirim varsa gonder(urun, eski, oran) çağırır; sahte indirimse None döndürür.
 
     Referans, zam ancak 24 saat sürerse yükselir. Böylece fiyatı kısa süre
-    şişirip eski haline döndürmek indirim sayılmaz.
+    şişirip eski haline döndürmek indirim sayılmaz. Daha uzun süren zamları eski_fiyat ayıklar.
     """
     fiyat = urun["fiyat"]
     satir = db.execute(
@@ -742,10 +795,14 @@ def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder, en_az_fiyat=0):
     else:
         yuksek = yuksek_zaman = None
 
-    oran = (referans - fiyat) / referans * 100
-    if oran >= en_az_indirim:
-        gonder(urun, referans, oran)  # hata verirse kayıt değişmez, sonraki turda denenir
-        referans, gonderildi = fiyat, True
+    if (referans - fiyat) / referans * 100 >= en_az_indirim:
+        eski, sahte = eski_fiyat(db, sku, fiyat, referans, en_az_indirim, simdi)
+        if sahte:
+            yaz(f"Sahte indirim elendi: {urun['ad'][:60]}, {tl(referans)} → {tl(fiyat)}, zamdan önce {tl(eski)}")
+            referans, gonderildi = eski, None
+        else:
+            gonder(urun, eski, (eski - fiyat) / eski * 100)  # hata verirse kayıt değişmez, sonraki turda denenir
+            referans, gonderildi = fiyat, True
 
     db.execute(
         "UPDATE urun SET ad=?, url=?, referans=?, yuksek=?, yuksek_zaman=?, son_gorulme=?"
@@ -833,10 +890,12 @@ def bekleyenleri_gonder(db, simdi, tekler, tek_gonder, toplu_gonder):
                  for s, a, u, y, e, o, t in satirlar]
         try:
             if len(liste) > 1 and len(liste) + tekler[ad] > KAMPANYA_SINIRI:
-                toplu_gonder(liste)
-                db.execute("INSERT OR REPLACE INTO kampanya VALUES (?,?)", (ad, simdi))
-                db.execute("DELETE FROM bekleyen WHERE marka=?", (ad,))
-                mesaj, urun_sayisi = mesaj + 1, urun_sayisi + len(liste)
+                for parca in kampanya_bol(liste):
+                    toplu_gonder(parca)
+                    db.execute("INSERT OR REPLACE INTO kampanya VALUES (?,?)", (ad, simdi))
+                    db.executemany("DELETE FROM bekleyen WHERE sku=?", [(u["sku"],) for u, *_ in parca])
+                    db.commit()  # sonraki parça gönderilemezse bu parça yinelenmesin
+                    mesaj, urun_sayisi = mesaj + 1, urun_sayisi + len(parca)
             else:
                 for (sku, *_), indirim in zip(satirlar, liste):
                     tek_gonder(*indirim)
@@ -920,32 +979,57 @@ def bitti_metni(urun, eski, son):
 
 
 def kampanya_metni(liste, bitti=False):
-    """liste: en yüksek indirimden başlayarak (urun, eski, oran). Renkleri ayrı olan aynı ürün bir kez yazılır."""
-    satirlar, gorulen = [], set()
+    """liste: en yüksek indirimden başlayarak (urun, eski, oran). Renkleri ayrı olan aynı ürün bir kez yazılır.
+
+    İlk ürünler açıkta durur, kalanlar dokununca açılan bölüme yazılır.
+    """
+    urunler = {}
     for urun, eski, oran in liste:
         ad = re.sub(r"\s*\([^()]*\)$", "", urun["ad"]) or urun["ad"]
-        if (ad, eski, urun["fiyat"]) in gorulen:
-            continue
-        gorulen.add((ad, eski, urun["fiyat"]))
-        if len(satirlar) < KAMPANYA_LISTE:
-            kisa = ad if len(ad) <= 60 else ad[:59].rstrip() + "…"
-            satirlar.append(f"{len(satirlar) + 1}. <a href=\"{html.escape(urun['url'])}\">{html.escape(kisa)}</a>\n"
-                            f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b> (%{int(oran)})\n")
+        urunler.setdefault((ad, eski, urun["fiyat"]), (urun["url"], int(oran)))
+
+    def baglanti(url, ad, boy):
+        kisa = ad if len(ad) <= boy else ad[:boy - 1].rstrip() + "…"
+        return f"<a href=\"{html.escape(url)}\">{html.escape(kisa)}</a>"
+
+    satirlar = [(f"{no}. {baglanti(url, ad, 60)}\n<s>{tl(eski)}</s> → <b>{tl(yeni)}</b> (%{oran})\n"
+                 if no <= KAMPANYA_LISTE else f"{no}. {baglanti(url, ad, 45)} {tl(yeni)} (%{oran})")
+                for no, ((ad, eski, yeni), (url, oran)) in enumerate(urunler.items(), 1)]
+    acik, kapali = satirlar[:KAMPANYA_LISTE], satirlar[KAMPANYA_LISTE:]
     en_cok, en_az = int(liste[0][2]), int(liste[-1][2])
     konular = dict.fromkeys(k for urun, *_ in liste for e in urun.get("etiket", []) if e[0] == "#" for k in e.split())
     ad = html.escape(marka(liste[0][0]))
     return ((f"⛔ <b>Kampanya bitti</b> · {ad}\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n" if bitti else
-             f"{'🔥' if en_cok >= ALEV else '📉'} <b>{len(liste)} üründe indirim</b> · {ad}\n")
+             f"{'🔥' if en_cok >= ALEV else '📉'} <b>{len(urunler)} üründe indirim</b> · {ad}\n")
             + ("" if bitti else f"%{en_az} ile %{en_cok} arası\n\n" if en_az != en_cok else f"Hepsinde %{en_cok}\n\n")
-            + "\n".join(satirlar)
-            + (f"\n➕ {len(liste) - len(satirlar)} ürün daha indirimde\n" if len(liste) > len(satirlar) and not bitti else "")
+            + "\n".join(acik)
+            + (f"\n<blockquote expandable><b>➕ {len(kapali)} ürün daha, görmek için dokun</b>\n"
+               + "\n".join(kapali) + "</blockquote>\n" if kapali else "")
             + (f"\n{' '.join(konular)}\n" if konular else "")
             + "\n<i>Fiyatlar değişebilir.</i>")
 
 
-def dugmeler(liste):
-    """Tek ürünlük mesajın altındaki düğme; toplu mesajda düğme yoktur."""
-    return [{"text": "🛒 Ürüne git", "url": liste[0][0]["url"]}] if len(liste) == 1 else None
+def kampanya_bol(liste):
+    """Listeyi, her biri tek mesaja sığan parçalara ayırır."""
+    parcalar = []
+    while liste:
+        adet = len(liste)
+        while adet > 1:
+            metin = kampanya_metni(liste[:adet])
+            duz = html.unescape(re.sub(r"<[^>]+>", "", metin))
+            if len(duz.encode("utf-16-le")) // 2 <= MESAJ_BOYU and len(re.findall(r"<[a-z]|(?<!&)#", metin)) <= MESAJ_BICIMI:
+                break
+            adet -= max(1, adet // 20)
+        parcalar.append(liste[:adet])
+        liste = liste[adet:]
+    return parcalar
+
+
+def dugmeler(liste, bitti=False):
+    """Tek ürünlük mesajın altındaki düğme, indirim sürüyorsa yeşil; toplu mesajda düğme yoktur."""
+    if len(liste) > 1:
+        return None
+    return [{"text": "🛒 Ürüne git", "url": liste[0][0]["url"], **({} if bitti else {"style": "success"})}]
 
 
 def mesaj_gonder(ayar, *a):
@@ -958,14 +1042,14 @@ def mesaj_gonder(ayar, *a):
 def mesaj_duzenle(ayar, no, liste, son, bitti):
     """Biten indirimin mesajını "bitti" yapar, indirim geri geldiyse eski haline döndürür."""
     if len(liste) > 1:
-        metin = kampanya_metni(liste, bitti)
+        metin = kampanya_metni(kampanya_bol(liste)[0], bitti)
     elif bitti:
         metin = bitti_metni(*liste[0][:2], son)
     else:
         urun, eski, _ = liste[0]
         liste = [({**urun, "fiyat": son}, eski, (eski - son) / eski * 100)]
         metin = mesaj_metni(*liste[0])
-    telegrama_gonder(ayar, metin, dugmeler(liste), no)
+    telegrama_gonder(ayar, metin, dugmeler(liste, bitti), no)
 
 
 def telegrama_gonder(ayar, metin, dugme=None, no=None):
@@ -1043,7 +1127,7 @@ def sirasi_gelenler(db, kategoriler, simdi):
 def tur(db, kategoriler, gonder, duzenle=None):
     """(denenen sayfa, okunan ürün, gönderilemeyen mesaj) döndürür."""
     gorulen, denenen, gonderilen, gonderilemeyen, son_istek = set(), 0, 0, 0, {}
-    ertelenen, marka_sayisi, tekler = 0, Counter(), Counter()
+    ertelenen, sahte, marka_sayisi, tekler = 0, 0, Counter(), Counter()
     # Az önce toplu mesajı giden markanın yeni indirimleri de toplanır, en çok KAMPANYA_ARA kadar bekler.
     toplu = {m for m, in db.execute("SELECT marka FROM kampanya WHERE zaman > ?", (time.time() - KAMPANYA_ARA,))}
     bekleyen = {s for s, in db.execute("SELECT sku FROM bekleyen")}
@@ -1127,7 +1211,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
                         tekler[marka(u)] += 1
 
             try:
-                fiyati_isle(db, sku, urun, time.time(), en_az_indirim, isle, en_az_fiyat)
+                sahte += fiyati_isle(db, sku, urun, time.time(), en_az_indirim, isle, en_az_fiyat) is None
             except MesajSiniri:
                 ertelenen += 1
             except Exception as hata:
@@ -1142,6 +1226,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
     yaz(f"Tur bitti: {len(gorulen)} ürün, {gonderilen} indirim"
         + (f", {kampanya} toplu mesajda {toplanan} indirim" if kampanya else "")
         + (f", {ertelenen} indirim sonraki tura kaldı" if ertelenen else "")
+        + (f", {sahte} sahte indirim elendi" if sahte else "")
         + (f", {biten} eski mesajın durumu güncellendi" if biten else ""))
     return denenen, len(gorulen), gonderilemeyen
 
