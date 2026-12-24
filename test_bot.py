@@ -1005,13 +1005,21 @@ class FiyatTesti(unittest.TestCase):
         for n, ad, yeni in ((bot.urllib.request, "urlopen", ac), (bot.time, "sleep", lambda s: None)):
             self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
         def bildirim(baslik): return f'<a href="https://t.me/x"><span>indirim köşesi</span></a> pinned «<span>{baslik}</span>»'
-        def don(no, tur="saat", saat=9): sira[0] = no; istekler.clear(); bot.listeyi_gonder({"token": "t", "kanal": "k"}, self.db, tur, f"🕐 <b>Saatlik liste</b> · {saat}:00\n\n1. x"); return list(istekler)
-        sira = [0]
-        mesajlar += [(9, bildirim("🕐 Saatlik liste · 9:00 1")), (11, "ürün: Saatlik liste · 9:00"), (12, bildirim("🌙 Günün listesi")), (13, bildirim("<i><b>🕐</b></i> Saatlik liste · 9:00<br/>1. x"))]
-        self.assertEqual(don(10), [("sendMessage", None), ("pinChatMessage", 10), ("deleteMessage", 13)])
-        self.assertEqual(don(20, "gün"), [("sendMessage", None), ("pinChatMessage", 20)])          # bildirimi görünmüyorsa başka mesaj silinmez
-        self.assertEqual(don(30)[:3], [("sendMessage", None), ("pinChatMessage", 30), ("unpinChatMessage", 10)])
-        bozuk["pinChatMessage"] = [ConnectionResetError("koptu")]; self.assertEqual(don(40)[1:4], [("pinChatMessage", 40)] * 2 + [("unpinChatMessage", 30)])
+        def don(no, tur="saat", saat=9):
+            sira[0] = no; istekler.clear(); bot.listeyi_gonder(ayar, self.db, tur, f"🕐 <b>Saatlik liste</b> · {saat}:00\n\n1. x"); return list(istekler)
+        def sil(): istekler.clear(); bot.bildirimleri_sil(ayar, self.db); return [n for _, n in istekler], self.db.execute("SELECT count(*) FROM bildirim").fetchone()[0]
+        sira, ayar, saat = [0], {"token": "t", "kanal": "k"}, [1e9]
+        self.addCleanup(setattr, bot.time, "time", bot.time.time); bot.time.time = lambda: saat[0]
+        self.assertEqual(don(10), [("sendMessage", None), ("pinChatMessage", 10)])
+        mesajlar += [(9, bildirim("🕐 Saatlik liste · 9:00 1")), (11, "ürün: Saatlik liste · 9:00"), (12, bildirim("🌙 Günün listesi"))]
+        self.assertEqual(sil(), ([], 1))                                             # bildirim görünmüyorsa başka mesaj silinmez, sonra yine aranır
+        mesajlar.append((13, bildirim("<i><b>🕐</b></i> Saatlik liste · 9:00<br/>1. x")))
+        bozuk["deleteMessage"] = [ConnectionResetError("koptu")] * 3; self.assertEqual(sil(), ([13] * 3, 1))
+        self.assertEqual(sil(), ([13], 0)); self.assertEqual(sil(), ([], 0))
+        self.assertEqual(don(20, "gün"), [("sendMessage", None), ("pinChatMessage", 20)])          # günlük liste saatlik olanı indirmez
+        mesajlar.clear(); self.assertEqual(sil(), ([], 1)); saat[0] += 3601; self.assertEqual(sil(), ([], 0))
+        self.assertEqual(don(30), [("sendMessage", None), ("pinChatMessage", 30), ("unpinChatMessage", 10)])
+        bozuk["pinChatMessage"] = [ConnectionResetError("koptu")]; self.assertEqual(don(40)[1:], [("pinChatMessage", 40)] * 2 + [("unpinChatMessage", 30)])
         bozuk["pinChatMessage"] = bot.urllib.error.HTTPError("u", 400, "x", {}, io.BytesIO(b"yetki yok")); self.assertEqual(don(50)[1:], [("pinChatMessage", 50)])
         del bozuk["pinChatMessage"]; self.assertIn(("unpinChatMessage", 40), don(60))              # sabitlenemeyen liste, öncekini unutturmaz
 

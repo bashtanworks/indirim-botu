@@ -769,6 +769,7 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS ozet (gun TEXT PRIMARY KEY)")  # günlük listesi gönderilen günler
     db.execute("CREATE TABLE IF NOT EXISTS saatlik (bitis REAL PRIMARY KEY)")  # son saatlik listenin bitiş saati
     db.execute("CREATE TABLE IF NOT EXISTS sabit (tur TEXT PRIMARY KEY, no INTEGER)")  # botun sabitlediği son listeler
+    db.execute("CREATE TABLE IF NOT EXISTS bildirim (no INTEGER PRIMARY KEY, baslik TEXT, zaman REAL)")  # silinecek "pinned" satırları
     db.execute("CREATE TABLE IF NOT EXISTS sayac (gun TEXT PRIMARY KEY, adet INTEGER)")  # o gün paylaşılan son ürünün numarası
     if db.execute("PRAGMA user_version").fetchone()[0] < 1:
         # Önceki toplu mesajlar yalnızca ilk 10 ürünü gösteriyordu; hepsi görünsün diye bir kez düzenlenir.
@@ -1179,9 +1180,8 @@ def mesaj_urunleri(govde):
     return urunler
 
 
-def kanal_sayfalari():
-    """Kanaldaki mesajlar, en yeni sayfadan geriye doğru; her sayfa eskiden yeniye [(no, zaman, gövde)]."""
-    once = 10 ** 8
+def kanal_sayfalari(once=10 ** 8):
+    """Kanaldaki mesajlar, once'den önceki sayfadan geriye doğru; her sayfa eskiden yeniye [(no, zaman, gövde)]."""
     while True:
         istek = urllib.request.Request(f"{KANAL_SAYFASI}{once}", headers={"User-Agent": KIMLIK})
         with urllib.request.urlopen(istek, timeout=30) as yanit:
@@ -1320,24 +1320,31 @@ def listeyi_gonder(ayar, db, tur, metin):
     try:
         telegram_istegi(ayar, "pinChatMessage", message_id=no, disable_notification=True)
         db.execute("INSERT OR REPLACE INTO sabit VALUES (?,?)", (tur, no))
+        db.execute("INSERT OR REPLACE INTO bildirim VALUES (?,?,?)", (no, duz_yazi(metin).splitlines()[0], time.time()))
         db.commit()
         if onceki:
             telegram_istegi(ayar, "unpinChatMessage", message_id=onceki[0])
-        bildirim = sabitleme_bildirimi(no, duz_yazi(metin).splitlines()[0])
-        if bildirim:
-            telegram_istegi(ayar, "deleteMessage", message_id=bildirim)
     except Exception as hata:
         uyar(f"Liste sabitlenirken sorun çıktı ({hata})")
 
 
-def sabitleme_bildirimi(no, baslik):
-    """Telegram'ın sabitlenen her mesaj için kanala yazdığı "… pinned «…»" satırının numarası, bulunamazsa None."""
-    for _ in range(3):
-        time.sleep(2)
-        for n, _, govde in next(kanal_sayfalari()):
-            if n > no and f"pinned «{baslik}" in duz_yazi(govde).replace("\n", " "):
-                return n
-    return None
+def bildirimleri_sil(ayar, db):
+    """Telegram'ın sabitlenen her liste için kanala yazdığı "… pinned «…»" satırını siler.
+
+    Kanal sayfası geriden gelebildiği için satır görünmüyorsa sonraki çağrılarda yeniden aranır.
+    """
+    for no, baslik, zaman in db.execute("SELECT no, baslik, zaman FROM bildirim").fetchall():
+        try:
+            satir = next((n for n, _, govde in next(kanal_sayfalari(no + 15), [])
+                          if n > no and f"pinned «{baslik}" in duz_yazi(govde).replace("\n", " ")), None)
+            if satir:
+                telegram_istegi(ayar, "deleteMessage", message_id=satir)
+        except Exception as hata:
+            satir = None
+            yaz(f"Sabitleme bildirimi silinemedi ({hata})")
+        if satir or time.time() - zaman > 3600:
+            db.execute("DELETE FROM bildirim WHERE no=?", (no,))
+            db.commit()
 
 
 # ---------- Telegram ----------
@@ -1749,6 +1756,7 @@ def main():
     def ozet():
         saatlik_liste(db, lambda metin: listeyi_gonder(ayar, db, "saat", metin))
         gunluk_ozet(db, lambda metin: listeyi_gonder(ayar, db, "gün", metin))
+        bildirimleri_sil(ayar, db)
     def takip(): return takip_et(db, takip_listesi(), lambda *a: telegrama_gonder(ayar, takip_metni(*a), dugmeler([a])))
 
     db = veritabani(KLASOR / "fiyatlar.db")
