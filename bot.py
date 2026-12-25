@@ -23,7 +23,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 KLASOR = Path(__file__).resolve().parent
 KIMLIK = "FiyatTakipBot/0.1"
@@ -77,6 +77,21 @@ MARKALAR = {  # ürün adının ilk sözcüğü: marka
 }
 TEK_MARKA = ("Koton", "Mavi", "LTB", "LC Waikiki", "Colin's", "Kiğılı", "Vestel")  # yalnızca kendi ürününü satan siteler
 AYAKKABI_MARKALARI = {"adidas", "nike", "puma", "slazenger", "new balance"}  # ayakkabı mağazalarında yalnızca bunlar izlenir
+# Adı bunlardan biriyle başlayan ürünün altına "Fiyat karşılaştır" düğmesi konur (adres_yazisi biçiminde)
+BUYUK_MARKALAR = (
+    "apple|iphone|ipad|macbook|airpods|samsung|xiaomi|redmi|poco|huawei|honor|oppo|vivo|realme|tecno|nothing"
+    "|tcl|lg|sony|philips|hisense|toshiba|panasonic|grundig|vestel|beko|arcelik|altus|profilo|regal|bosch|siemens"
+    "|electrolux|hoover|haier|candy|sharp|onvo|sunny|axen|dyson|roborock|dreame|ecovacs|karcher|rowenta|tefal|braun|oral-b"
+    "|remington|babyliss|delonghi|de-longhi|nespresso|krups|kenwood|ninja|karaca|fakir|arzum|sinbo|kiwi|kumtel|luxell"
+    "|homend|korkmaz|emsan|schafer|goldmaster|arnica|stanley|lenovo|asus|acer|hp|msi|dell|casper|monster|gigabyte"
+    "|jbl|anker|bose|marshall|logitech|garmin|amazfit|ttec|adidas|nike|puma|new-balance|slazenger|skechers|reebok|asics"
+    "|converse|vans|under-armour|columbia|the-north-face|timberland|lumberjack|kinetix|hummel|caterpillar"
+    "|defacto|koton|lc-waikiki|mavi|ltb|colin-s|kigili|h-m|bershka|pull-bear|jack-jones|levi-s|tommy|us-polo|u-s-polo"
+)
+OLCU = (r"(?i)\d(gb|tb|mb|ram|mah|hz|w|kw|watt|v|btu|cc|cm|mm|ml|lt|kg|gr|inc|inch|pa|dpi|nit|fps|li|lu|serisi|series)\b"
+        r"|\dx\d|\din\d|^(rtx|gtx|rx|ddr|wi-?fi|usb|windows|win|core|ultra|i[3579])-?\d|^\d{4,5}(h|hs|hx|u|p|x|hk)$")  # model kodu olmayan sayılar
+ARAMA_SOZCUGU = 8        # model kodu olmayan ürün, adının en çok bu kadar sözcüğüyle aranır
+KARSILASTIRMA = "https://www.akakce.com/arama/?q="
 # Mesajın altındaki #etiket: kategori adresinde geçen ilk kalıbınki yazılır.
 KONULAR = (
     (r"supurge", "süpürge"),
@@ -1545,11 +1560,33 @@ def kampanya_bol(liste):
     return parcalar
 
 
+def aranacak_ad(urun):
+    """Büyük marka ürünün karşılaştırma sitesinde aranacak adı ("Philips MG5942/15"), başka ürünlerde boş."""
+    site, ad = SITELER.get(urlsplit(urun["url"]).netloc, [""])[0], urun["ad"]
+    if site in TEK_MARKA and not adres_yazisi(ad).startswith(adres_yazisi(site)):
+        ad = f"{site} {ad}"  # tek markalı mağazalar ürün adına markayı yazmaz
+    if not re.match(rf"({BUYUK_MARKALAR})(-|$)", adres_yazisi(ad)):
+        return ""
+    ad = re.sub(r"(?<=\d),(?=\d)", ".", ad)
+    ad = re.sub(r"(?i)^((?:\S+\s+){2,}\S+)\s+(akıllı|cep) telefon.*", r"\1", ad)  # sonrası renk; aramayı başka modellere götürüyor
+    ad = re.sub(r"\b\w+/A\b", " ", ad)  # Apple'ın "MDWL4TU/A" gibi kodları aramada sonuç vermiyor
+    sozcukler = [w for w in re.sub(r"[^\w/.&+'-]+", " ", ad).split() if re.search(r"\w", w)]
+    marka_uzunlugu = next((n for n in (1, 2, 3) if re.match(rf"({BUYUK_MARKALAR})(-|$)", adres_yazisi(" ".join(sozcukler[:n])))), 1)
+    kodlar = [w for w in re.findall(r"[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)*", ad)
+              if len(re.findall(r"\d", w)) > 2 and re.search(r"[A-Za-z]", w) and len(re.sub(r"\W", "", w)) > 4 and not re.search(OLCU, w)]
+    if kodlar:  # model kodu ürünü tek başına bulur, uzun ad aramayı şaşırtır
+        return " ".join(sozcukler[:marka_uzunlugu] + [max(kodlar, key=len)])
+    return " ".join(sozcukler[:ARAMA_SOZCUGU])
+
+
 def dugmeler(liste, bitti=False):
-    """Tek ürünlük mesajın altındaki düğme, indirim sürüyorsa yeşil; toplu mesajda düğme yoktur."""
+    """Tek ürünlük mesajın altındaki düğmeler; ürününki indirim sürüyorsa yeşildir. Toplu mesajda düğme yoktur."""
     if len(liste) > 1:
         return None
-    return [{"text": "🛒 Ürüne git", "url": liste[0][0]["url"], **({} if bitti else {"style": "success"})}]
+    aranan = aranacak_ad(liste[0][0])
+    # Yalnızca bağlantı verilir: Akakçe'nin sözleşmesi, listelerinin izinsiz kopyalanıp dağıtılmasını yasaklıyor.
+    return [{"text": "🛒 Ürüne git", "url": liste[0][0]["url"], **({} if bitti else {"style": "success"})}] + (
+        [{"text": "🔎 Fiyat karşılaştır", "url": KARSILASTIRMA + quote(aranan, safe="")}] if aranan else [])
 
 
 def mesaj_gonder(ayar, *a):

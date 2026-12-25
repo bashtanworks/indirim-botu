@@ -1112,6 +1112,36 @@ class FiyatTesti(unittest.TestCase):
         don({0: 1600}); don()
         self.assertEqual(len(self.giden), 1)
 
+    def test_karsilastirma_dugmesi(self):
+        """Büyük markanın ürününde ikinci düğme Akakçe aramasını açar: model kodu varsa onunla, yoksa adla aranır."""
+        def ara(ad, site="www.trendyol.com"): return bot.aranacak_ad({"ad": ad, "url": f"https://{site}/x-p-1"})
+        for ad, aranan in (
+            ("Philips 5000Serisi 13in1, Erkek Bakım Seti,Yüz/Saç Tıraş Makinesi, Islak&Kuru, MG5942/15", "Philips MG5942/15"),
+            ("Samsung OLED 65S85H 65'' 165 Ekran Uydu Alıcılı 4K Vision AI Smart TV (2026)", "Samsung 65S85H"),
+            ("New Balance 740 Beyaz Unisex Ayakkabı U740WM2", "New Balance U740WM2"),
+            ("ARÇELİK Fra 6364 S Gurmefry Xxl Airfryer", "ARÇELİK Fra 6364 S Gurmefry Xxl Airfryer"),
+            ("APPLE MJRR4TU/A iPhone 18 Pro 256 GB Akıllı Telefon Bordo", "APPLE iPhone 18 Pro 256 GB"),
+            ("Samsung Galaxy S26 Ultra 5G 12/512 Gb AKILLI TELEFON Gök Mavisi", "Samsung Galaxy S26 Ultra 5G 12/512 Gb"),
+            ("Samsung Akıllı Telefon S26", "Samsung Akıllı Telefon S26"),
+            ("ASUS Vivobook Go 15 7.Nesil Ryzen 5 7520U-8Gb-512Gb Ssd-15.6inc-W11", "ASUS Vivobook Go 15 7.Nesil Ryzen 5 7520U-8Gb-512Gb"),
+            ("LENOVO LOQ/ AMD Ryzen 7 7445HS RTX3050 15.6\" W11", "LENOVO LOQ/ AMD Ryzen 7 7445HS RTX3050 15.6"),
+            ("Emsan Çaydanlık Takımı Small 0,7 Lt - 1,5 Lt", "Emsan Çaydanlık Takımı Small 0.7 Lt 1.5 Lt"),
+            ("H&M Slim Fit Tişört", "H&M Slim Fit Tişört"), ("U.S. Polo Assn. 1234AB Mont", "U.S. Polo 1234AB"),
+            ("Kanz Yoğurt Yapma Makinesi", ""), ("Lgx Kulaklık", ""), ("Ipone 1011 Tıraş Makinesi", ""), ("", "")):
+            self.assertEqual(ara(ad), aranan, ad)
+        self.assertEqual(ara("Uzun Kollu Kaşe Ceket", "www.koton.com"), "Koton Uzun Kollu Kaşe Ceket")
+        self.assertEqual(ara("Koton Kaşe Ceket", "www.koton.com"), "Koton Kaşe Ceket")
+        self.assertEqual(ara("Uzun Kollu Kaşe Ceket", "www.boyner.com.tr"), "")
+        self.assertEqual(ara("Philips A", "cosauniform.com"), "Philips A")  # tek ürün takibi başka sitelerden de olabilir
+
+        urun = {"ad": "Philips Tıraş Makinesi MG5942/15", "url": "https://www.trendyol.com/x-p-1", "fiyat": 80}
+        iki = bot.dugmeler([(urun, 100, 20.0)])
+        self.assertEqual(iki, [{"text": "🛒 Ürüne git", "url": urun["url"], "style": "success"},
+                               {"text": "🔎 Fiyat karşılaştır", "url": "https://www.akakce.com/arama/?q=Philips%20MG5942%2F15"}])
+        self.assertEqual([d.get("style") for d in bot.dugmeler([(urun, 100, 20.0)], True)], [None, None])
+        self.assertEqual(len(bot.dugmeler([({**urun, "ad": "Kanz Mikser"}, 100, 20.0)])), 1)
+        self.assertIsNone(bot.dugmeler([(urun, 100, 20.0)] * 2))
+
     def test_mesaj_duzenleme_istegi(self):
         istekler, yanit = [], [b'{"ok":true,"result":{"message_id":57}}']
         def ac(istek, timeout):
