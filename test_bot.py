@@ -1072,10 +1072,76 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(sil(), ([13], 0)); self.assertEqual(sil(), ([], 0))
         self.assertEqual(don(20, "gün"), [("sendMessage", None), ("pinChatMessage", 20)])          # günlük liste saatlik olanı indirmez
         mesajlar.clear(); self.assertEqual(sil(), ([], 1)); saat[0] += 3601; self.assertEqual(sil(), ([], 0))
-        self.assertEqual(don(30), [("sendMessage", None), ("pinChatMessage", 30), ("unpinChatMessage", 10)])
-        bozuk["pinChatMessage"] = [ConnectionResetError("koptu")]; self.assertEqual(don(40)[1:], [("pinChatMessage", 40)] * 2 + [("unpinChatMessage", 30)])
+        self.assertEqual(don(30), [("sendMessage", None), ("pinChatMessage", 30)])                 # yeni liste öncekini de indirmez
+        bozuk["pinChatMessage"] = [ConnectionResetError("koptu")]; self.assertEqual(don(40)[1:], [("pinChatMessage", 40)] * 2)
         bozuk["pinChatMessage"] = bot.urllib.error.HTTPError("u", 400, "x", {}, io.BytesIO(b"yetki yok")); self.assertEqual(don(50)[1:], [("pinChatMessage", 50)])
-        del bozuk["pinChatMessage"]; self.assertIn(("unpinChatMessage", 40), don(60))              # sabitlenemeyen liste, öncekini unutturmaz
+        self.assertEqual([n for n, in self.db.execute("SELECT no FROM sabitler ORDER BY no")], [10, 20, 30, 40])  # sabitlenemeyen indirilmez de
+
+    def test_sabitler_gunu_gelince_iner(self):
+        """Beş gün saat saat: saatlikler gün sonunda, 22 ve 23 listeleri ertesi gün sonunda, günlükler üç gün sonra iner."""
+        simdi, ustte, no, bozuk = [bot.datetime(2026, 12, 25, 9)], {}, [0], []
+        class Saat(bot.datetime):
+            @classmethod
+            def now(cls, tz=None): return simdi[0]
+        def ac(istek, timeout):
+            yontem, g = istek.full_url.rsplit("/", 1)[1], json.loads(istek.data)
+            if yontem == "sendMessage": no[0] += 1; adlar[no[0]] = g["text"]; return io.BytesIO(json.dumps({"result": {"message_id": no[0]}}).encode())
+            if yontem == "unpinChatMessage" and bozuk: raise bozuk[0]
+            if yontem == "pinChatMessage": ustte[g["message_id"]] = adlar[g["message_id"]]
+            else: del ustte[g["message_id"]]
+            return io.BytesIO(b'{"result":true}')
+        adlar, ayar = {}, {"token": "t", "kanal": "k"}
+        for n, ad, yeni in ((bot, "datetime", Saat), (bot.urllib.request, "urlopen", ac), (bot.time, "sleep", lambda s: None)):
+            self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
+        def saat_gecir():
+            simdi[0] += bot.timedelta(hours=1)
+            an = simdi[0]; simdi[0] = an + bot.timedelta(seconds=80)      # tur saat başından biraz sonra başlar
+            bot.listeyi_gonder(ayar, self.db, "saat", f"{an:%d/%H}")
+            if an.hour == 0: bot.listeyi_gonder(ayar, self.db, "gün", f"gün{an:%d}")
+            bot.sabitleri_kaldir(ayar, self.db); simdi[0] = an
+            return sorted(ustte.values())
+        def saatler(gun, ilk, son): return [f"{gun}/{s:02}" for s in range(ilk, son + 1)]
+        gorulen = {}
+        while simdi[0] < bot.datetime(2026, 12, 30, 1): u = saat_gecir(); gorulen[f"{simdi[0]:%d/%H}"] = u
+        self.assertEqual(gorulen["25/23"], saatler(25, 10, 23))
+        self.assertEqual(gorulen["26/00"], saatler(25, 22, 23) + ["26/00", "gün26"])
+        self.assertEqual(gorulen["26/01"], saatler(25, 22, 23) + ["26/00", "26/01", "gün26"])
+        self.assertEqual(gorulen["26/23"], saatler(25, 22, 23) + saatler(26, 0, 23) + ["gün26"])
+        self.assertEqual(gorulen["27/00"], saatler(26, 22, 23) + ["27/00", "gün26", "gün27"])
+        self.assertEqual(gorulen["28/23"], saatler(27, 22, 23) + saatler(28, 0, 23) + ["gün26", "gün27", "gün28"])
+        self.assertEqual(gorulen["29/00"], saatler(28, 22, 23) + ["29/00", "gün27", "gün28", "gün29"])
+
+        simdi[0] = bot.datetime(2026, 12, 31, 0, 1); once = len(ustte)
+        bozuk.append(ConnectionResetError("koptu")); bot.sabitleri_kaldir(ayar, self.db); self.assertEqual(len(ustte), once)
+        bozuk.clear(); bot.sabitleri_kaldir(ayar, self.db); self.assertEqual(sorted(ustte.values()), ["gün29", "gün30"])
+        simdi[0] = bot.datetime(2027, 1, 5)                               # elle silinen liste her turda yeniden denenmez
+        bozuk.append(bot.urllib.error.HTTPError("u", 400, "x", {}, io.BytesIO(b"message not found"))); bot.sabitleri_kaldir(ayar, self.db)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM sabitler").fetchone()[0], 0)
+
+    def test_eski_sabit_kaydi_tasinir(self):
+        with tempfile.TemporaryDirectory() as k:
+            db = bot.veritabani(bot.Path(k) / "a.db"); db.execute("CREATE TABLE sabit (tur TEXT PRIMARY KEY, no INTEGER)")
+            db.executemany("INSERT INTO sabit VALUES (?,?)", [("saat", 381), ("gün", 256)]); db.execute("PRAGMA user_version = 2"); db.commit(); db.close()
+            for _ in range(2):
+                db = bot.veritabani(bot.Path(k) / "a.db"); satirlar = dict(db.execute("SELECT no, bitis FROM sabitler")); db.close()
+                self.assertEqual(satirlar, {381: bot.sabit_bitisi("saat"), 256: bot.sabit_bitisi("gün")})
+
+    def test_oynak_fiyatli_urune_dugme(self):
+        """Markası bilinmese de fiyatı son 30 günde en az üç kez değişen üründe karşılaştırma düğmesi çıkar."""
+        don = self.bitis_kur(2); G = 86400
+        for i, f in enumerate((2600, 2400, 2200)): bot.gecmise_yaz(self.db, "0", f, 1e9 - (4 - i) * G)
+        for i, f in enumerate((2400, 2200)): bot.gecmise_yaz(self.db, "1", f, 1e9 - (4 - i) * G)
+        bot.gecmise_yaz(self.db, "9", 1, 1e9 - 40 * G); [bot.gecmise_yaz(self.db, "9", f, 1e9 - f * G) for f in (4, 3, 2)]
+        self.assertFalse(bot.fiyati_oynak(self.db, "9", 1e9))             # 30 günden eski değişiklik sayılmaz
+        self.assertTrue(bot.fiyati_oynak(self.db, "9", 1e9 - 12 * G))
+        don({0: 1600, 1: 1700}); oynak = {a[0]["ad"]: a[0].get("oynak") for a in self.giden}
+        self.assertEqual(oynak, {"Kazak 0": True, "Kazak 1": True})
+        self.assertIn('"oynak": true', self.db.execute("SELECT liste FROM gonderi WHERE no=1").fetchone()[0])  # düzenlenen mesajda da kalır
+        urun = {"ad": "Powertec TR-7000 Saç Kesme Makinesi", "url": "https://www.trendyol.com/x-p-1", "fiyat": 80}
+        self.assertEqual(len(bot.dugmeler([(urun, 100, 20.0)])), 1)
+        self.assertEqual(bot.dugmeler([({**urun, "oynak": True}, 100, 20.0)])[1]["url"], "https://www.akakce.com/arama/?q=Powertec%20TR-7000")
+        for ad in ("Casio MTP-V001GL-9BUDF Kol Saati", "Jumbo Tencere", "Tchibo Cafissimo", "English Home Tencere"):
+            self.assertEqual(len(bot.dugmeler([({**urun, "ad": ad}, 100, 20.0)])), 2, ad)
 
     def test_gunluk_ozet(self):
         simdi = [bot.datetime(2026, 12, 24, 21, 30)]

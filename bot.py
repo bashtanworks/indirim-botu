@@ -77,14 +77,14 @@ MARKALAR = {  # ürün adının ilk sözcüğü: marka
 }
 TEK_MARKA = ("Koton", "Mavi", "LTB", "LC Waikiki", "Colin's", "Kiğılı", "Vestel")  # yalnızca kendi ürününü satan siteler
 AYAKKABI_MARKALARI = {"adidas", "nike", "puma", "slazenger", "new balance"}  # ayakkabı mağazalarında yalnızca bunlar izlenir
-# Adı bunlardan biriyle başlayan ürünün altına "Fiyat karşılaştır" düğmesi konur (adres_yazisi biçiminde)
+# Adı bunlardan biriyle başlayan ya da fiyatı oynak olan ürüne "Fiyat karşılaştır" düğmesi konur (adres_yazisi biçiminde)
 BUYUK_MARKALAR = (
     "apple|iphone|ipad|macbook|airpods|samsung|xiaomi|redmi|poco|huawei|honor|oppo|vivo|realme|tecno|nothing"
     "|tcl|lg|sony|philips|hisense|toshiba|panasonic|grundig|vestel|beko|arcelik|altus|profilo|regal|bosch|siemens"
     "|electrolux|hoover|haier|candy|sharp|onvo|sunny|axen|dyson|roborock|dreame|ecovacs|karcher|rowenta|tefal|braun|oral-b"
     "|remington|babyliss|delonghi|de-longhi|nespresso|krups|kenwood|ninja|karaca|fakir|arzum|sinbo|kiwi|kumtel|luxell"
-    "|homend|korkmaz|emsan|schafer|goldmaster|arnica|stanley|lenovo|asus|acer|hp|msi|dell|casper|monster|gigabyte"
-    "|jbl|anker|bose|marshall|logitech|garmin|amazfit|ttec|adidas|nike|puma|new-balance|slazenger|skechers|reebok|asics"
+    "|homend|korkmaz|emsan|jumbo|tchibo|english-home|schafer|goldmaster|arnica|stanley|lenovo|asus|acer|hp|msi|dell|casper|monster|gigabyte"
+    "|jbl|anker|bose|marshall|logitech|garmin|amazfit|ttec|casio|adidas|nike|puma|new-balance|slazenger|skechers|reebok|asics"
     "|converse|vans|under-armour|columbia|the-north-face|timberland|lumberjack|kinetix|hummel|caterpillar"
     "|defacto|koton|lc-waikiki|mavi|ltb|colin-s|kigili|h-m|bershka|pull-bear|jack-jones|levi-s|tommy|us-polo|u-s-polo"
 )
@@ -157,6 +157,10 @@ ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans
 GECMIS_GUN = 30          # mesajda bu kadar günlük fiyat geçmişine bakılır
 GECMIS_EN_AZ = 3         # ürün bundan az gündür izleniyorsa geçmiş yazılmaz
 ZAM_OLAGAN_GUN = 7       # ucuzken izlemeye aldığımız ürünün zamlı fiyatı bu kadar gün sürmeden olağan sayılmaz
+OYNAK_DEGISIM = 3        # son GECMIS_GUN günde fiyatı en az bu kadar kez değişen ürün "fiyatı oynak" sayılır
+SAATLIK_SABIT = 1        # saatlik liste, gönderildiği günün sonuna kadar üstte sabit kalır;
+GECE_SAATI = 22          # bu saatten sonra gidenler gece görülmeyebileceği için ertesi günün sonuna kadar
+GUNLUK_SABIT = 3         # günlük liste bu kadar gün sabit kalır
 GECMIS_SAKLA = 60        # bu kadar gündür görülmeyen fiyatlar silinir
 BITIS_GUN = 14           # gönderilen mesaj bu kadar gün izlenir; fiyat geri çıkarsa "İndirim bitti" diye düzenlenir
 BITIS_PAYI = 0.5         # düşüşün bundan azı kaldıysa indirim bitmiş sayılır
@@ -824,7 +828,7 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS takip (url TEXT PRIMARY KEY, stok INTEGER, fiyat REAL)")
     db.execute("CREATE TABLE IF NOT EXISTS ozet (gun TEXT PRIMARY KEY)")  # günlük listesi gönderilen günler
     db.execute("CREATE TABLE IF NOT EXISTS saatlik (bitis REAL PRIMARY KEY)")  # son saatlik listenin bitiş saati
-    db.execute("CREATE TABLE IF NOT EXISTS sabit (tur TEXT PRIMARY KEY, no INTEGER)")  # botun sabitlediği son listeler
+    db.execute("CREATE TABLE IF NOT EXISTS sabitler (no INTEGER PRIMARY KEY, bitis REAL)")  # botun sabitlediği listeler
     db.execute("CREATE TABLE IF NOT EXISTS bildirim (no INTEGER PRIMARY KEY, baslik TEXT, zaman REAL)")  # silinecek "pinned" satırları
     db.execute("CREATE TABLE IF NOT EXISTS sayac (gun TEXT PRIMARY KEY, adet INTEGER)")  # o gün paylaşılan son ürünün numarası
     if db.execute("PRAGMA user_version").fetchone()[0] < 1:
@@ -837,6 +841,13 @@ def veritabani(yol):
         for tablo in ("urun", "bekleyen", "okuma", "sayfa"):
             db.execute(f"DELETE FROM {tablo} WHERE url LIKE 'https://www.itopya.com/%'")
         db.execute("PRAGMA user_version = 2")
+        db.commit()
+    if db.execute("PRAGMA user_version").fetchone()[0] < 3:  # eskiden her türden yalnızca son liste sabitlenirdi
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='sabit'").fetchone():
+            db.executemany("INSERT OR IGNORE INTO sabitler VALUES (?,?)",
+                           [(no, sabit_bitisi(tur)) for tur, no in db.execute("SELECT tur, no FROM sabit").fetchall()])
+            db.execute("DROP TABLE sabit")
+        db.execute("PRAGMA user_version = 3")
         db.commit()
     return db
 
@@ -859,6 +870,11 @@ def gecmis_etiketi(db, sku, fiyat, simdi):
         return f"📊 {f'{gun} gün' if gun else 'Kısa süre'} önce daha ucuzdu: {tl(ucuz[2])}"
     gun = min(GECMIS_GUN, int((simdi - min((s[0] for s in satirlar), default=simdi)) // 86400))
     return f"📊 Son {gun} günde gördüğümüz en düşük fiyat" if gun >= GECMIS_EN_AZ else None
+
+
+def fiyati_oynak(db, sku, simdi):
+    donem, = db.execute("SELECT count(*) FROM gecmis WHERE sku=? AND son>=?", (sku, simdi - GECMIS_GUN * 86400)).fetchone()
+    return donem > OYNAK_DEGISIM  # her satır, fiyatın değişmeden kaldığı bir dönem
 
 
 def gecmisi_ekle(db, sku, urun, simdi):
@@ -1137,7 +1153,7 @@ def gonderiyi_kaydet(db, no, liste, simdi):
         db.execute("DELETE FROM gonderi_urun WHERE sku=? AND bitti=1", (urun["sku"],))
         db.execute("INSERT OR REPLACE INTO gonderi_urun VALUES (?,?,?,?,?,0)",
                    (no, urun["sku"], eski, urun["fiyat"], urun["fiyat"]))
-    alanlar = ("ad", "url", "fiyat", "aciklama", "etiket", "sira")
+    alanlar = ("ad", "url", "fiyat", "aciklama", "etiket", "sira", "oynak")
     db.execute("INSERT OR REPLACE INTO gonderi VALUES (?,?,0,?)", (no, simdi, json.dumps(
         [({k: urun[k] for k in alanlar if k in urun}, eski, oran) for urun, eski, oran in liste], ensure_ascii=False)))
 
@@ -1419,19 +1435,36 @@ def saatlik_liste(db, gonder):
     db.commit()
 
 
+def sabit_bitisi(tur):
+    """Şimdi gönderilen listenin üstten ineceği gece yarısı."""
+    simdi = datetime.now()
+    gun = GUNLUK_SABIT if tur == "gün" else SAATLIK_SABIT + (simdi.hour >= GECE_SAATI)
+    return (datetime(simdi.year, simdi.month, simdi.day) + timedelta(days=gun)).timestamp()
+
+
 def listeyi_gonder(ayar, db, tur, metin):
-    """Listeyi gönderip kanalın üstüne sabitler; aynı türden önceki listenin sabitlemesi kalkar. Sabitlenemese de liste gitmiştir."""
+    """Listeyi gönderip kanalın üstüne sabitler; süresi dolunca sabitleri_kaldir indirir. Sabitlenemese de liste gitmiştir."""
     no = telegrama_gonder(ayar, metin)
-    onceki = db.execute("SELECT no FROM sabit WHERE tur=?", (tur,)).fetchone()
     try:
         telegram_istegi(ayar, "pinChatMessage", message_id=no, disable_notification=True)
-        db.execute("INSERT OR REPLACE INTO sabit VALUES (?,?)", (tur, no))
+        db.execute("INSERT OR REPLACE INTO sabitler VALUES (?,?)", (no, sabit_bitisi(tur)))
         db.execute("INSERT OR REPLACE INTO bildirim VALUES (?,?,?)", (no, duz_yazi(metin).splitlines()[0], time.time()))
         db.commit()
-        if onceki:
-            telegram_istegi(ayar, "unpinChatMessage", message_id=onceki[0])
     except Exception as hata:
         uyar(f"Liste sabitlenirken sorun çıktı ({hata})")
+
+
+def sabitleri_kaldir(ayar, db):
+    """Süresi dolan listeleri üstten indirir; mesajlar kanalda kalır. İndirilemeyen, sonraki çağrıda yeniden denenir."""
+    for no, in db.execute("SELECT no FROM sabitler WHERE bitis <= ? ORDER BY no", (datetime.now().timestamp(),)).fetchall():
+        try:
+            telegram_istegi(ayar, "unpinChatMessage", message_id=no)
+        except Exception as hata:
+            yaz(f"Liste {no} üstten indirilemedi ({hata})")
+            if getattr(hata, "kod", 0) != 400:  # 400: mesaj silinmiş ya da zaten indirilmiş
+                return
+        db.execute("DELETE FROM sabitler WHERE no=?", (no,))
+        db.commit()
 
 
 def bildirimleri_sil(ayar, db):
@@ -1561,11 +1594,11 @@ def kampanya_bol(liste):
 
 
 def aranacak_ad(urun):
-    """Büyük marka ürünün karşılaştırma sitesinde aranacak adı ("Philips MG5942/15"), başka ürünlerde boş."""
+    """Büyük marka ya da fiyatı oynak ürünün karşılaştırma sitesinde aranacak adı ("Philips MG5942/15"), başka ürünlerde boş."""
     site, ad = SITELER.get(urlsplit(urun["url"]).netloc, [""])[0], urun["ad"]
     if site in TEK_MARKA and not adres_yazisi(ad).startswith(adres_yazisi(site)):
         ad = f"{site} {ad}"  # tek markalı mağazalar ürün adına markayı yazmaz
-    if not re.match(rf"({BUYUK_MARKALAR})(-|$)", adres_yazisi(ad)):
+    if not urun.get("oynak") and not re.match(rf"({BUYUK_MARKALAR})(-|$)", adres_yazisi(ad)):
         return ""
     ad = re.sub(r"(?<=\d),(?=\d)", ".", ad)
     ad = re.sub(r"(?i)^((?:\S+\s+){2,}\S+)\s+(akıllı|cep) telefon.*", r"\1", ad)  # sonrası renk; aramayı başka modellere götürüyor
@@ -1737,6 +1770,8 @@ def tur(db, kategoriler, gonder, duzenle=None):
         if gonderilen >= TUR_MESAJ_SINIRI:
             raise MesajSiniri
         satis_bilgisi_ekle(a[0])
+        if fiyati_oynak(db, a[0]["sku"], time.time()):
+            a[0]["oynak"] = True
         son_istek[urlsplit(a[0]["url"]).netloc] = time.time()
         gonder_ve_kaydet(*a)
         gonderilen += 1
@@ -1890,6 +1925,7 @@ def main():
     def ozet():
         saatlik_liste(db, lambda metin: listeyi_gonder(ayar, db, "saat", metin))
         gunluk_ozet(db, lambda metin: listeyi_gonder(ayar, db, "gün", metin))
+        sabitleri_kaldir(ayar, db)
         bildirimleri_sil(ayar, db)
     def takip(): return takip_et(db, takip_listesi(), lambda *a: telegrama_gonder(ayar, takip_metni(*a), dugmeler([a])))
 
