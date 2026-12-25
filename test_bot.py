@@ -1060,7 +1060,7 @@ class FiyatTesti(unittest.TestCase):
             self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
         def bildirim(baslik): return f'<a href="https://t.me/x"><span>indirim köşesi</span></a> pinned «<span>{baslik}</span>»'
         def don(no, tur="saat", saat=9):
-            sira[0] = no; istekler.clear(); bot.listeyi_gonder(ayar, self.db, tur, f"🕐 <b>Saatlik liste</b> · {saat}:00\n\n1. x"); return list(istekler)
+            sira[0] = no; istekler.clear(); bot.sabit_gonder(ayar, self.db, tur, f"🕐 <b>Saatlik liste</b> · {saat}:00\n\n1. x"); return list(istekler)
         def sil(): istekler.clear(); bot.bildirimleri_sil(ayar, self.db); return [n for _, n in istekler], self.db.execute("SELECT count(*) FROM bildirim").fetchone()[0]
         sira, ayar, saat = [0], {"token": "t", "kanal": "k"}, [1e9]
         self.addCleanup(setattr, bot.time, "time", bot.time.time); bot.time.time = lambda: saat[0]
@@ -1096,8 +1096,8 @@ class FiyatTesti(unittest.TestCase):
         def saat_gecir():
             simdi[0] += bot.timedelta(hours=1)
             an = simdi[0]; simdi[0] = an + bot.timedelta(seconds=80)      # tur saat başından biraz sonra başlar
-            bot.listeyi_gonder(ayar, self.db, "saat", f"{an:%d/%H}")
-            if an.hour == 0: bot.listeyi_gonder(ayar, self.db, "gün", f"gün{an:%d}")
+            bot.sabit_gonder(ayar, self.db, "saat", f"{an:%d/%H}")
+            if an.hour == 0: bot.sabit_gonder(ayar, self.db, "gün", f"gün{an:%d}")
             bot.sabitleri_kaldir(ayar, self.db); simdi[0] = an
             return sorted(ustte.values())
         def saatler(gun, ilk, son): return [f"{gun}/{s:02}" for s in range(ilk, son + 1)]
@@ -1117,6 +1117,30 @@ class FiyatTesti(unittest.TestCase):
         simdi[0] = bot.datetime(2027, 1, 5)                               # elle silinen liste her turda yeniden denenmez
         bozuk.append(bot.urllib.error.HTTPError("u", 400, "x", {}, io.BytesIO(b"message not found"))); bot.sabitleri_kaldir(ayar, self.db)
         self.assertEqual(self.db.execute("SELECT count(*) FROM sabitler").fetchone()[0], 0)
+
+    def test_takip_haberi_sabitlenir(self):
+        """--tek çalışınca: takip edilen ürün stoğa gelirse haberi düğmesiyle gider, üç gün sabit kalır; aynı haber yinelenmez."""
+        istekler, simdi, urun = [], [bot.datetime(2026, 12, 25, 16)], {"ad": "Lacivert Cosa Luna Takım", "magaza": "Cosa Uniform", "url": "https://cosauniform.com/products/l?variant=7",
+                                                                       "stok": False, "fiyat": 2389.9, "liste": 0, "secim": [("Beden", "M")]}
+        class Saat(bot.datetime):
+            @classmethod
+            def now(cls, tz=None): return simdi[0]
+        def ac(istek, timeout):
+            if "/s/" in istek.full_url: raise OSError("ağ yok")
+            istekler.append((istek.full_url.rsplit("/", 1)[1], json.loads(istek.data))); return io.BytesIO(b'{"result":{"message_id":400}}')
+        yeniler = {"datetime": Saat, "ayarlari_oku": lambda: {"token": "1:a", "kanal": "@k", "indirim": 10, "aralik": 600}, "kategorileri_oku": lambda o: [1], "MESAJ_ARASI": 0,
+                   "takip_listesi": lambda: [urun["url"]], "takip_oku": lambda url: dict(urun), "tur": lambda *a: (1, 1, 0), "veritabani": lambda yol: self.db}
+        for n, ad, yeni in [(bot, a, y) for a, y in yeniler.items()] + [(bot.urllib.request, "urlopen", ac), (bot.time, "sleep", lambda s: None), (bot.sys, "argv", ["bot.py", "--tek"]),
+                                                                       (bot.sys, "stdout", io.TextIOWrapper(io.BytesIO())), (bot.sys, "stderr", io.TextIOWrapper(io.BytesIO()))]:
+            self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
+        def don(**k): urun.update(k); istekler.clear(); bot.main(); return [(y, g.get("message_id")) for y, g in istekler]
+        self.assertEqual(don(), [])
+        self.assertEqual(don(stok=True), [("sendMessage", None), ("pinChatMessage", 400)])
+        gonderilen = istekler[0][1]; self.assertIn("Stokta", gonderilen["text"]); self.assertEqual(gonderilen["reply_markup"]["inline_keyboard"][0][0]["url"], urun["url"])
+        self.assertEqual(self.db.execute("SELECT baslik FROM bildirim").fetchone()[0], "✅ Stokta · Cosa Uniform")  # "pinned" satırı da silinir
+        self.assertEqual(don(), []); simdi[0] = bot.datetime(2026, 12, 27, 23, 59); self.assertEqual(don(), [])
+        simdi[0] = bot.datetime(2026, 12, 28, 0, 1); self.assertEqual(don(), [("unpinChatMessage", 400)])
+        self.assertEqual(don(fiyat=1900.0), [("sendMessage", None), ("pinChatMessage", 400)]); self.assertIn("Fiyatı düştü", istekler[0][1]["text"])
 
     def test_eski_sabit_kaydi_tasinir(self):
         with tempfile.TemporaryDirectory() as k:

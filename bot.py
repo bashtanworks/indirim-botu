@@ -161,6 +161,7 @@ OYNAK_DEGISIM = 3        # son GECMIS_GUN günde fiyatı en az bu kadar kez değ
 SAATLIK_SABIT = 1        # saatlik liste, gönderildiği günün sonuna kadar üstte sabit kalır;
 GECE_SAATI = 22          # bu saatten sonra gidenler gece görülmeyebileceği için ertesi günün sonuna kadar
 GUNLUK_SABIT = 3         # günlük liste bu kadar gün sabit kalır
+TAKIP_SABIT = 3          # takip edilen ürünün stok/indirim haberi bu kadar gün sabit kalır
 GECMIS_SAKLA = 60        # bu kadar gündür görülmeyen fiyatlar silinir
 BITIS_GUN = 14           # gönderilen mesaj bu kadar gün izlenir; fiyat geri çıkarsa "İndirim bitti" diye düzenlenir
 BITIS_PAYI = 0.5         # düşüşün bundan azı kaldıysa indirim bitmiş sayılır
@@ -1436,31 +1437,31 @@ def saatlik_liste(db, gonder):
 
 
 def sabit_bitisi(tur):
-    """Şimdi gönderilen listenin üstten ineceği gece yarısı."""
+    """Şimdi gönderilen mesajın üstten ineceği gece yarısı. tur: "saat", "gün" ya da "takip"."""
     simdi = datetime.now()
-    gun = GUNLUK_SABIT if tur == "gün" else SAATLIK_SABIT + (simdi.hour >= GECE_SAATI)
+    gun = {"gün": GUNLUK_SABIT, "takip": TAKIP_SABIT}.get(tur, SAATLIK_SABIT + (simdi.hour >= GECE_SAATI))
     return (datetime(simdi.year, simdi.month, simdi.day) + timedelta(days=gun)).timestamp()
 
 
-def listeyi_gonder(ayar, db, tur, metin):
-    """Listeyi gönderip kanalın üstüne sabitler; süresi dolunca sabitleri_kaldir indirir. Sabitlenemese de liste gitmiştir."""
-    no = telegrama_gonder(ayar, metin)
+def sabit_gonder(ayar, db, tur, metin, dugme=None):
+    """Mesajı gönderip kanalın üstüne sabitler; süresi dolunca sabitleri_kaldir indirir. Sabitlenemese de mesaj gitmiştir."""
+    no = telegrama_gonder(ayar, metin, dugme)
     try:
         telegram_istegi(ayar, "pinChatMessage", message_id=no, disable_notification=True)
         db.execute("INSERT OR REPLACE INTO sabitler VALUES (?,?)", (no, sabit_bitisi(tur)))
         db.execute("INSERT OR REPLACE INTO bildirim VALUES (?,?,?)", (no, duz_yazi(metin).splitlines()[0], time.time()))
         db.commit()
     except Exception as hata:
-        uyar(f"Liste sabitlenirken sorun çıktı ({hata})")
+        uyar(f"Mesaj sabitlenirken sorun çıktı ({hata})")
 
 
 def sabitleri_kaldir(ayar, db):
-    """Süresi dolan listeleri üstten indirir; mesajlar kanalda kalır. İndirilemeyen, sonraki çağrıda yeniden denenir."""
+    """Süresi dolanları üstten indirir; mesajlar kanalda kalır. İndirilemeyen, sonraki çağrıda yeniden denenir."""
     for no, in db.execute("SELECT no FROM sabitler WHERE bitis <= ? ORDER BY no", (datetime.now().timestamp(),)).fetchall():
         try:
             telegram_istegi(ayar, "unpinChatMessage", message_id=no)
         except Exception as hata:
-            yaz(f"Liste {no} üstten indirilemedi ({hata})")
+            yaz(f"Mesaj {no} üstten indirilemedi ({hata})")
             if getattr(hata, "kod", 0) != 400:  # 400: mesaj silinmiş ya da zaten indirilmiş
                 return
         db.execute("DELETE FROM sabitler WHERE no=?", (no,))
@@ -1923,11 +1924,11 @@ def main():
     def gonder(*a): return mesaj_gonder(ayar, *a)
     def duzenle(*a): mesaj_duzenle(ayar, *a)
     def ozet():
-        saatlik_liste(db, lambda metin: listeyi_gonder(ayar, db, "saat", metin))
-        gunluk_ozet(db, lambda metin: listeyi_gonder(ayar, db, "gün", metin))
+        saatlik_liste(db, lambda metin: sabit_gonder(ayar, db, "saat", metin))
+        gunluk_ozet(db, lambda metin: sabit_gonder(ayar, db, "gün", metin))
         sabitleri_kaldir(ayar, db)
         bildirimleri_sil(ayar, db)
-    def takip(): return takip_et(db, takip_listesi(), lambda *a: telegrama_gonder(ayar, takip_metni(*a), dugmeler([a])))
+    def takip(): return takip_et(db, takip_listesi(), lambda *a: sabit_gonder(ayar, db, "takip", takip_metni(*a), dugmeler([a])))
 
     db = veritabani(KLASOR / "fiyatlar.db")
     if "--sure" in sys.argv:
