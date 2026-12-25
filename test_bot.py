@@ -606,7 +606,7 @@ class FiyatTesti(unittest.TestCase):
                              + [(f"Defacto Mont {i}", 100.0, 50.0 + i, 12 + adet + i, "👕 Giyim › Mont ve kaban") for i in range(adet)])
         def x(ad, oran, kategori): return {"ad": ad, "url": "https://x.com/" + ad, "eski": 10.0, "fiyat": 5.0, "oran": oran, "bitti": False, "kategori": kategori}
         s = bot.duz_yazi(bot.saatlik_metni(bot.datetime(2026, 8, 3, 9), bot.datetime(2026, 8, 3, 10), [x("A", 90, "🍳 Mutfak"), x("B", 20, "👕 Giyim › Mont ve kaban"), x("C", 30, "👕 Giyim › Kazak"), x("D", 10, "")]))
-        self.assertEqual(bot.re.findall(r"(?m)^\d\. .*$", s), ["1. 🍳 A", "2. 👕 C", "3. 👕 B", "4. D"])   # sıra yalnızca indirime göre
+        self.assertEqual(bot.re.findall(r"(?m)^(?:\d\.|[🥇🥈🥉]) .*$", s), ["🥇 🍳 A", "🥈 👕 C", "🥉 👕 B", "4. D"])   # sıra yalnızca indirime göre
 
     def test_magazalar(self):
         """Her mağazanın sayfasından alınmış küçük örnekler: doğru fiyat, tükenen ve izlenmeyen ürün yok."""
@@ -969,7 +969,7 @@ class FiyatTesti(unittest.TestCase):
         for m in (g, s):
             self.assertEqual(m.count("⛔ bitti"), 20); self.assertLessEqual(len(bot.re.findall("<[a-z]|#", m)), 100)
             self.assertLess(len(bot.duz_yazi(m).encode("utf-16-le")) // 2, 4096)
-        self.assertTrue(s.startswith("🕐 <b>Saatlik liste</b> · 09:00–10:00\n\n🔥 <b>En yüksek indirimli 20 ürün</b> (toplam 30)\n1. <a href=\"https://x.com/29\">29 "), s[:200])
+        self.assertTrue(s.startswith("🕐 <b>Saatlik liste</b> · 09:00–10:00\n\n🔥 <b>En yüksek indirimli 20 ürün</b> (toplam 30)\n🥇 <a href=\"https://x.com/29\">29 "), s[:200])
         self.assertIn('(%39) · <a href="https://t.me/indirimfinder1/90029">No 1029</a> · ⛔ bitti\n', s)
         self.assertNotIn("toplam", bot.saatlik_metni(bot.datetime(2026, 8, 3, 9), bot.datetime(2026, 8, 3, 10), urunler[:20]))
 
@@ -1034,7 +1034,7 @@ class FiyatTesti(unittest.TestCase):
         def z(saat, dk=0, sn=0): return bot.datetime(2026, 12, 25, saat, dk, sn).astimezone(bot.timezone.utc).isoformat()
         def m(no, oran, **k): return self.urun_mesaji(no, 100, 100 - oran, **k)
         def don(gonder=giden.append): bot.saatlik_liste(self.db, gonder)
-        def adlar(): return bot.re.findall(r"\. <a[^>]*>Ürün(\d+) A", giden[-1])
+        def adlar(): return bot.re.findall(r"(?:\.|[🥇🥈🥉]) <a[^>]*>Ürün(\d+) A", giden[-1])
         bitti = self.kanal_govdesi(bot.bitti_metni({"ad": "Biten A9", "url": "https://www.trendyol.com/x-p-9", "fiyat": 10.0}, 100, 100))
         kanal = [(1, z(12, 59, 59), m(1, 60)), (2, z(13), m(2, 20)), (3, z(13, 20), m(3, 50, sira=7)), (4, z(13, 30), bitti), (5, z(13, 59, 59), m(5, 30)), (6, z(14), m(6, 70))]
         self.kanal_kur(kanal)
@@ -1236,6 +1236,21 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual([d.get("style") for d in bot.dugmeler([(urun, 100, 20.0)], True)], [None, None])
         self.assertEqual(len(bot.dugmeler([({**urun, "ad": "Kanz Mikser"}, 100, 20.0)])), 1)
         self.assertIsNone(bot.dugmeler([(urun, 100, 20.0)] * 2))
+
+    def test_emojiler(self):
+        """İndirim ve kazanç büyüdükçe emoji artar; çok azalan stok 🚨 ile yazılır; kanaldan geri okuma bozulmaz."""
+        def mesaj(oran, eski=100.0, etiket=()):
+            u = {"ad": "Kazak", "url": "https://www.trendyol.com/x-p-1", "fiyat": eski * (100 - oran) / 100, "etiket": list(etiket), "sira": 172}
+            m = bot.mesaj_metni(u, eski, oran); o = bot.mesaj_urunleri(self.kanal_govdesi(m)); self.assertEqual([(x["ad"], x["oran"], x["sira"]) for x in o], [("Kazak", int(oran), 172)], m)
+            return m
+        for oran, bas in ((10, "📉"), (29.9, "📉"), (30, "🔥"), (49.9, "🔥"), (50, "🔥" * 2), (59, "🔥" * 2), (60, "🔥" * 3), (69.9, "🔥" * 3), (70, "🔥" * 5), (79, "🔥" * 5), (80, "🔥" * 6), (99, "🔥" * 6)):
+            self.assertTrue(mesaj(oran).startswith(f"1️⃣7️⃣2️⃣ {bas} <b>%{int(oran)} indirim</b>"), (oran, mesaj(oran)[:40]))
+        for eski, para in ((9000.0, "💰 4.500"), (10000.0, "💰💰 5.000"), (19990.0, "💰💰 9.995"), (20000.0, "💰💰💰 10.000")):
+            self.assertIn(f"\n{para} TL daha ucuz\n", mesaj(50, eski))
+        for e, y in (("⏳ Son 1 ürün", "🚨 Son 1 ürün"), ("⏳ M bedende son 3 ürün", "🚨 M bedende son 3 ürün"), ("⏳ Son 4 ürün", "⏳ Son 4 ürün"), ("⏳ Son 13 ürün", "⏳ Son 13 ürün"), ("⏳ Tükeniyor", "⏳ Tükeniyor"), ("🏪 Satıcı: A&B", "🏪 Satıcı: A&amp;B")):
+            self.assertIn(f"\n{y}\n", mesaj(20, etiket=[e]))
+        toplu = [({"ad": f"Çorap {i}", "url": f"https://www.trendyol.com/x-p-{i}", "fiyat": 100.0 + i}, 400.0, (300 - i) / 4) for i in range(6)]
+        self.assertTrue(bot.kampanya_metni(toplu).startswith("🔥🔥🔥🔥🔥 <b>6 üründe indirim</b>")); self.assertEqual(len(bot.mesaj_urunleri(self.kanal_govdesi(bot.kampanya_metni(toplu)))), 6)
 
     def test_mesaj_duzenleme_istegi(self):
         istekler, yanit = [], [b'{"ok":true,"result":{"message_id":57}}']

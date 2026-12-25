@@ -69,7 +69,10 @@ KAMPANYA_ESIGI = 10      # indirim sınırı bundan düşük kategoriler (telefo
 EN_AZ_PUAN = 3.5         # puanı bunun altındaki ürün, değerlendirme sayısı aşağıdaki aralıktaysa gönderilmez;
 DUSUK_PUAN_ARALIGI = range(10, 100)  # daha azı puanı belirlemeye yetmez, 100 ve üstü yine gönderilir
 YINELEME = 86400         # aynı mağazada aynı ad ve fiyat bu kadar saniye içinde ikinci kez gönderilmez
-ALEV = 30                # yüzde kaç ve üstü indirim 🔥 ile gösterilir
+ALEVLER = ((80, 6), (70, 5), (60, 3), (50, 2), (30, 1))  # (yüzde kaç ve üstü indirim, kaç 🔥); daha azı 📉
+KAZANC = ((10000, 3), (5000, 2), (0, 1))  # (kaç TL ve üstü kazanç, kaç 💰)
+SON_URUN = 3             # stokta bu kadar ya da daha az kaldıysa ⏳ yerine 🚨
+MADALYA = {1: "🥇", 2: "🥈", 3: "🥉"}  # listelerde ilk üçün numarası yerine
 MARKALAR = {  # ürün adının ilk sözcüğü: marka
     "defacto": "DeFacto", "h&m": "H&M", "pull": "Pull&Bear", "bershka": "Bershka", "koton": "Koton",
     "adidas": "adidas", "nike": "Nike", "puma": "Puma", "slazenger": "Slazenger", "new": "New Balance",
@@ -1377,7 +1380,7 @@ def gunun_sirasi(db):
 def liste_satirlari(urunler):
     """Listedeki ürünler, başlarında kategorisinin simgesiyle; numarası olanın yanındaki "No 55" kanaldaki mesajını açar."""
     return "".join(
-        f"{no}. {(u.get('kategori') or '').split(' ')[0]}".rstrip() + f" <a href=\"{html.escape(u['url'])}\">{html.escape(u['ad'] if len(u['ad']) <= 70 else u['ad'][:69].rstrip() + '…')}</a>\n"
+        f"{MADALYA.get(no, f'{no}.')} {(u.get('kategori') or '').split(' ')[0]}".rstrip() + f" <a href=\"{html.escape(u['url'])}\">{html.escape(u['ad'] if len(u['ad']) <= 70 else u['ad'][:69].rstrip() + '…')}</a>\n"
         + (f"<s>{tl(u['eski'])}</s> → " if u["eski"] else "") + f"<b>{tl(u['fiyat'])}</b> (%{u['oran']})"
         + (f" · <a href=\"{KANAL_MESAJI}{u['mesaj']}\">No {u['sira']}</a>" if u.get("sira") else "")
         + (" · ⛔ bitti" if u["bitti"] else "") + "\n" for no, u in enumerate(urunler, 1))
@@ -1515,16 +1518,29 @@ def mesaj_siralari(metin):
     return [int(re.sub(r"\D", "", s)) for s in bas.group().split("–")] if bas else []
 
 
+def kademe(sinirlar, deger):
+    return next((adet for sinir, adet in sinirlar if deger >= sinir), 0)
+
+
+def alev(oran):
+    return "🔥" * kademe(ALEVLER, oran) or "📉"
+
+
+def etiket_yazisi(etiket):
+    son = re.search(r"(?i)^⏳ .*\bson (\d+) ürün$", etiket)
+    return html.escape("🚨" + etiket[1:] if son and int(son[1]) <= SON_URUN else etiket)
+
+
 def mesaj_metni(urun, eski, oran):
     etiketler = urun.get("etiket", [])
     ust, alt = etiket_satirlari(etiketler)
     return (
-        f"{sira_basligi(urun)}{'🔥' if oran >= ALEV else '📉'} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
+        f"{sira_basligi(urun)}{alev(oran)} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
         f"{ust}\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
-        f"💰 {tl(round(eski - urun['fiyat']))} daha ucuz\n"
+        f"{'💰' * kademe(KAZANC, eski - urun['fiyat'])} {tl(round(eski - urun['fiyat']))} daha ucuz\n"
         + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
-        + "".join(f"{html.escape(e)}\n" for e in etiketler if e[0] != "#")
+        + "".join(f"{etiket_yazisi(e)}\n" for e in etiketler if e[0] != "#")
         + alt +
         f"\n<i>Fiyat{' ve bedenler' if any(e[0] == '📏' for e in etiketler) else ''} {datetime.now():%H:%M} itibarıyladır, değişebilir.</i>"
     )
@@ -1575,7 +1591,7 @@ def kampanya_metni(liste, bitti=False, sira=None):
     ad = html.escape(marka(liste[0][0]))
     return ((emoji_sayi(sira) + (f"–{emoji_sayi(sira + len(urunler) - 1)}" if len(urunler) > 1 else "") + "\n" if sira else "")
             + (f"⛔ <b>Kampanya bitti</b> · {ad}\nÜrünlerin çoğunun fiyatı yeniden yükseldi.\n\n" if bitti else
-             f"{'🔥' if en_cok >= ALEV else '📉'} <b>{len(urunler)} üründe indirim</b> · {ad}\n")
+             f"{alev(en_cok)} <b>{len(urunler)} üründe indirim</b> · {ad}\n")
             + ("" if bitti else f"%{en_az} ile %{en_cok} arası\n\n" if en_az != en_cok else f"Hepsinde %{en_cok}\n\n")
             + ("👇 Görmek istediğin kategoriye dokun\n\n" if uzun and len(gruplar) > 1 else "")
             + "\n".join((f"<b>{kategori}</b> ({len(satirlar)})\n" if kategori else "")
