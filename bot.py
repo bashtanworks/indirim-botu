@@ -161,7 +161,7 @@ OYNAK_DEGISIM = 3        # son GECMIS_GUN günde fiyatı en az bu kadar kez değ
 SAATLIK_SABIT = 1        # saatlik liste, gönderildiği günün sonuna kadar üstte sabit kalır;
 GECE_SAATI = 22          # bu saatten sonra gidenler gece görülmeyebileceği için ertesi günün sonuna kadar
 GUNLUK_SABIT = 3         # günlük liste bu kadar gün sabit kalır
-TAKIP_SABIT = 3          # takip edilen ürünün stok/indirim haberi bu kadar gün sabit kalır
+TAKIP_SABIT = 3          # takip edilen ürünün haberi, ürün stoktaysa sabitlenir; en çok bu kadar gün ya da tükenene kadar kalır
 GECMIS_SAKLA = 60        # bu kadar gündür görülmeyen fiyatlar silinir
 BITIS_GUN = 14           # gönderilen mesaj bu kadar gün izlenir; fiyat geri çıkarsa "İndirim bitti" diye düzenlenir
 BITIS_PAYI = 0.5         # düşüşün bundan azı kaldıysa indirim bitmiş sayılır
@@ -827,6 +827,7 @@ def veritabani(yol):
                " PRIMARY KEY (no, sku)) WITHOUT ROWID")
     db.execute("CREATE INDEX IF NOT EXISTS gonderi_sku ON gonderi_urun (sku)")
     db.execute("CREATE TABLE IF NOT EXISTS takip (url TEXT PRIMARY KEY, stok INTEGER, fiyat REAL)")
+    db.execute("CREATE TABLE IF NOT EXISTS takip_sabit (no INTEGER PRIMARY KEY, url TEXT)")  # takip edilen ürünün sabitlenen haberi
     db.execute("CREATE TABLE IF NOT EXISTS ozet (gun TEXT PRIMARY KEY)")  # günlük listesi gönderilen günler
     db.execute("CREATE TABLE IF NOT EXISTS saatlik (bitis REAL PRIMARY KEY)")  # son saatlik listenin bitiş saati
     db.execute("CREATE TABLE IF NOT EXISTS sabitler (no INTEGER PRIMARY KEY, bitis REAL)")  # botun sabitlediği listeler
@@ -1235,15 +1236,20 @@ def takip_et(db, liste, gonder):
             continue
         stok, eski = db.execute("SELECT stok, fiyat FROM takip WHERE url=?", (url,)).fetchone() or (0, urun["fiyat"])
         yaz(f"Takip: {urun['ad']} {' '.join(d for _, d in urun['secim'])}, {'stokta' if urun['stok'] else 'stokta yok'}, {tl(urun['fiyat'])}")
-        geldi, dustu = urun["stok"] and not stok, urun["fiyat"] < eski
+        geldi, dustu, no = urun["stok"] and not stok, urun["fiyat"] < eski, None
         if geldi or dustu:
             try:
-                gonder(urun, geldi, eski if dustu else None)
+                no = gonder(urun, geldi, eski if dustu else None)
             except Exception as hata:
                 gonderilemeyen += 1
                 yaz(f"Gönderilemedi, sonra yeniden denenecek: {hata}")
                 continue
         db.execute("INSERT OR REPLACE INTO takip VALUES (?,?,?)", (url, urun["stok"], urun["fiyat"]))
+        if no or not urun["stok"]:  # yeni haber geldi ya da ürün tükendi: önceki haber üstten iner
+            db.execute("UPDATE sabitler SET bitis=0 WHERE no IN (SELECT no FROM takip_sabit WHERE url=?)", (url,))
+            db.execute("DELETE FROM takip_sabit WHERE url=?", (url,))
+        if no and urun["stok"]:
+            db.execute("INSERT INTO takip_sabit VALUES (?,?)", (no, url))
         db.commit()
     return gonderilemeyen
 
@@ -1453,6 +1459,7 @@ def sabit_gonder(ayar, db, tur, metin, dugme=None):
         db.commit()
     except Exception as hata:
         uyar(f"Mesaj sabitlenirken sorun çıktı ({hata})")
+    return no
 
 
 def sabitleri_kaldir(ayar, db):
@@ -1928,7 +1935,10 @@ def main():
         gunluk_ozet(db, lambda metin: sabit_gonder(ayar, db, "gün", metin))
         sabitleri_kaldir(ayar, db)
         bildirimleri_sil(ayar, db)
-    def takip(): return takip_et(db, takip_listesi(), lambda *a: sabit_gonder(ayar, db, "takip", takip_metni(*a), dugmeler([a])))
+    def takip_gonder(*a):  # stokta olmayan ürünün indirim haberi sabitlenmez
+        mesaj = takip_metni(*a), dugmeler([a])
+        return sabit_gonder(ayar, db, "takip", *mesaj) if a[0]["stok"] else telegrama_gonder(ayar, *mesaj)
+    def takip(): return takip_et(db, takip_listesi(), takip_gonder)
 
     db = veritabani(KLASOR / "fiyatlar.db")
     if "--sure" in sys.argv:

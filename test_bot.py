@@ -1119,28 +1119,33 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM sabitler").fetchone()[0], 0)
 
     def test_takip_haberi_sabitlenir(self):
-        """--tek çalışınca: takip edilen ürün stoğa gelirse haberi düğmesiyle gider, üç gün sabit kalır; aynı haber yinelenmez."""
-        istekler, simdi, urun = [], [bot.datetime(2026, 12, 25, 16)], {"ad": "Lacivert Cosa Luna Takım", "magaza": "Cosa Uniform", "url": "https://cosauniform.com/products/l?variant=7",
+        """--tek çalışınca: takip edilen ürünün haberi yalnızca stoktaysa sabitlenir; tükenince ya da üç gün sonra iner."""
+        no, istekler, simdi, urun = [400], [], [bot.datetime(2026, 12, 25, 16)], {"ad": "Lacivert Cosa Luna Takım", "magaza": "Cosa Uniform", "url": "https://cosauniform.com/products/l?variant=7",
                                                                        "stok": False, "fiyat": 2389.9, "liste": 0, "secim": [("Beden", "M")]}
         class Saat(bot.datetime):
             @classmethod
             def now(cls, tz=None): return simdi[0]
         def ac(istek, timeout):
             if "/s/" in istek.full_url: raise OSError("ağ yok")
-            istekler.append((istek.full_url.rsplit("/", 1)[1], json.loads(istek.data))); return io.BytesIO(b'{"result":{"message_id":400}}')
+            istekler.append((istek.full_url.rsplit("/", 1)[1], json.loads(istek.data))); no[0] += istekler[-1][0] == "sendMessage"
+            return io.BytesIO(json.dumps({"result": {"message_id": no[0]}}).encode())
         yeniler = {"datetime": Saat, "ayarlari_oku": lambda: {"token": "1:a", "kanal": "@k", "indirim": 10, "aralik": 600}, "kategorileri_oku": lambda o: [1], "MESAJ_ARASI": 0,
                    "takip_listesi": lambda: [urun["url"]], "takip_oku": lambda url: dict(urun), "tur": lambda *a: (1, 1, 0), "veritabani": lambda yol: self.db}
         for n, ad, yeni in [(bot, a, y) for a, y in yeniler.items()] + [(bot.urllib.request, "urlopen", ac), (bot.time, "sleep", lambda s: None), (bot.sys, "argv", ["bot.py", "--tek"]),
                                                                        (bot.sys, "stdout", io.TextIOWrapper(io.BytesIO())), (bot.sys, "stderr", io.TextIOWrapper(io.BytesIO()))]:
             self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
         def don(**k): urun.update(k); istekler.clear(); bot.main(); return [(y, g.get("message_id")) for y, g in istekler]
-        self.assertEqual(don(), [])
-        self.assertEqual(don(stok=True), [("sendMessage", None), ("pinChatMessage", 400)])
+        self.assertEqual(don(), [])                                                # stokta yok: ses de sabitleme de yok
+        self.assertEqual(don(fiyat=2300.0), [("sendMessage", None)])               # stokta yokken indirim: haber gider, sabitlenmez
+        self.assertEqual(don(stok=True), [("sendMessage", None), ("pinChatMessage", 402)])
         gonderilen = istekler[0][1]; self.assertIn("Stokta", gonderilen["text"]); self.assertEqual(gonderilen["reply_markup"]["inline_keyboard"][0][0]["url"], urun["url"])
         self.assertEqual(self.db.execute("SELECT baslik FROM bildirim").fetchone()[0], "✅ Stokta · Cosa Uniform")  # "pinned" satırı da silinir
-        self.assertEqual(don(), []); simdi[0] = bot.datetime(2026, 12, 27, 23, 59); self.assertEqual(don(), [])
-        simdi[0] = bot.datetime(2026, 12, 28, 0, 1); self.assertEqual(don(), [("unpinChatMessage", 400)])
-        self.assertEqual(don(fiyat=1900.0), [("sendMessage", None), ("pinChatMessage", 400)]); self.assertIn("Fiyatı düştü", istekler[0][1]["text"])
+        self.assertEqual(don(), [])
+        self.assertEqual(don(fiyat=2000.0), [("sendMessage", None), ("pinChatMessage", 403), ("unpinChatMessage", 402)])  # stoktayken indirim: yeni haber eskisinin yerine geçer
+        self.assertEqual(don(stok=False), [("unpinChatMessage", 403)]); self.assertEqual(don(), [])  # tükendi: üstten iner
+        self.assertEqual(don(stok=True), [("sendMessage", None), ("pinChatMessage", 404)])
+        simdi[0] = bot.datetime(2026, 12, 27, 23, 59); self.assertEqual(don(), [])
+        simdi[0] = bot.datetime(2026, 12, 28, 0, 1); self.assertEqual(don(), [("unpinChatMessage", 404)]); self.assertEqual(don(stok=False), [])
 
     def test_eski_sabit_kaydi_tasinir(self):
         with tempfile.TemporaryDirectory() as k:
