@@ -13,6 +13,7 @@ class FiyatTesti(unittest.TestCase):
         self.addCleanup(self.db.close)
         def ag_yok(*a, **k): raise OSError("testte ağ yok")
         self.addCleanup(setattr, bot.urllib.request, "urlopen", bot.urllib.request.urlopen); bot.urllib.request.urlopen = ag_yok
+        self.addCleanup(setattr, bot.time, "sleep", bot.time.sleep); bot.time.sleep = lambda s: None  # yeniden denemeler testi bekletmesin
 
     def gor(self, fiyat, saat, gonder=None):
         u = {"ad": "A <b> & B", "url": "https://www.trendyol.com/x-p-1", "fiyat": fiyat}
@@ -1236,6 +1237,43 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual([d.get("style") for d in bot.dugmeler([(urun, 100, 20.0)], True)], [None, None])
         self.assertEqual(len(bot.dugmeler([({**urun, "ad": "Kanz Mikser"}, 100, 20.0)])), 1)
         self.assertIsNone(bot.dugmeler([(urun, 100, 20.0)] * 2))
+
+    def test_baglanti_kopunca(self):
+        """İstek gitmeden kopan bağlantı hemen yeniden denenir; mesaj gitmiş olabilecekse denenmez, iki kez gitmez."""
+        URLError, HTTPError = bot.urllib.error.URLError, bot.urllib.error.HTTPError
+        kopuk = URLError(ConnectionResetError(104, "Connection reset by peer")); ayar = {"token": "1:x", "kanal": "@k"}
+        kart = '<div class="tgme_widget_message_wrap"><div data-post="k/7"><time datetime="2026-12-26T13:00:00+00:00" class="time"></time><div class="js-message_text">A</div></div></div>'
+        def ag(*olaylar):
+            olaylar, istekler, beklemeler = list(olaylar), [], []
+            def ac(istek, timeout):
+                istekler.append(istek.full_url); o = olaylar.pop(0)
+                if isinstance(o, Exception): raise o
+                return Yanit(o)
+            for n, ad, yeni in ((bot.urllib.request, "urlopen", ac), (bot.time, "sleep", beklemeler.append), (bot, "MESAJ_ARASI", 0)):
+                self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, yeni)
+            return istekler, beklemeler
+        class Yanit:
+            def __init__(self, govde): self.govde = govde
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self): return self.govde.encode()
+        gitti = '{"result": {"message_id": 5}}'
+        for kopma in (0, 1, 2):
+            istekler, beklemeler = ag(*[kopuk] * kopma, gitti)
+            self.assertEqual((bot.telegrama_gonder(ayar, "A"), len(istekler), beklemeler), (5, kopma + 1, [2] * kopma + [0]))
+            istekler, beklemeler = ag(*[kopuk] * kopma, kart)
+            self.assertEqual(([m[0] for m in next(bot.kanal_sayfalari())], len(istekler), beklemeler), ([7], kopma + 1, [2] * kopma))
+        for is_ in (lambda: bot.telegrama_gonder(ayar, "A"), lambda: next(bot.kanal_sayfalari())):
+            istekler, _ = ag(*[kopuk] * 9)
+            with self.assertRaises(URLError): is_()
+            self.assertEqual(len(istekler), 3)
+        for belirsiz in (ConnectionResetError(104, "x"), TimeoutError()):  # yanıt beklerken koptu
+            istekler, _ = ag(belirsiz, gitti)
+            with self.assertRaises(type(belirsiz)): bot.telegrama_gonder(ayar, "A")
+            self.assertEqual(len(istekler), 1)
+        istekler, _ = ag(HTTPError("u", 404, "yok", {}, None), kart)
+        with self.assertRaises(HTTPError): next(bot.kanal_sayfalari())
+        self.assertEqual(len(istekler), 1)
 
     def test_emojiler(self):
         """İndirim ve kazanç büyüdükçe emoji artar; çok azalan stok 🚨 ile yazılır; kanaldan geri okuma bozulmaz."""

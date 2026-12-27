@@ -1316,8 +1316,15 @@ def kanal_sayfalari(once=10 ** 8):
     """Kanaldaki mesajlar, once'den önceki sayfadan geriye doğru; her sayfa eskiden yeniye [(no, zaman, gövde)]."""
     while True:
         istek = urllib.request.Request(f"{KANAL_SAYFASI}{once}", headers={"User-Agent": KIMLIK})
-        with urllib.request.urlopen(istek, timeout=30) as yanit:
-            sayfa = yanit.read().decode("utf-8", "replace")
+        for kalan in (2, 1, 0):  # bağlantı bir anlığına kopunca saatlik liste sonraki tura kalmasın
+            try:
+                with urllib.request.urlopen(istek, timeout=30) as yanit:
+                    sayfa = yanit.read().decode("utf-8", "replace")
+                break
+            except OSError as hata:
+                if not kalan or isinstance(hata, urllib.error.HTTPError):
+                    raise
+                time.sleep(2)
         mesajlar = []
         for kart in sayfa.split('class="tgme_widget_message_wrap')[1:]:
             govde = re.search(r'(?s)js-message_text[^>]*>(.*?)</div>', kart)
@@ -1691,7 +1698,7 @@ def telegrama_gonder(ayar, metin, dugme=None, no=None):
         govde["message_id"] = no
     if dugme:
         govde["reply_markup"] = {"inline_keyboard": [dugme]}
-    for _ in range(3):
+    for kalan in (2, 1, 0):
         istek = urllib.request.Request(
             f"https://api.telegram.org/bot{ayar['token']}/{'editMessageText' if no else 'sendMessage'}",
             data=json.dumps(govde).encode(), headers={"Content-Type": "application/json"},
@@ -1717,6 +1724,10 @@ def telegrama_gonder(ayar, metin, dugme=None, no=None):
             if hata.code == 400 and govde.pop("reply_markup", None):
                 continue  # düğme kabul edilmezse mesaj düğmesiz gitsin; ürün adı da bağlantı
             raise TelegramHatasi(hata.code, yanit.get("description", "")) from None
+        except urllib.error.URLError:  # bağlantı istek gitmeden koptu; yanıt beklerken kopsa URLError olmaz ve mesaj gitmiş olabilir
+            if not kalan:
+                raise
+            time.sleep(2)
     raise RuntimeError("Telegram çok fazla mesaj uyarısı veriyor")
 
 
