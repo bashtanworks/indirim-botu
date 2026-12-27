@@ -162,6 +162,8 @@ GECMIS_EN_AZ = 3         # ürün bundan az gündür izleniyorsa geçmiş yazıl
 ZAM_OLAGAN_GUN = 7       # ucuzken izlemeye aldığımız ürünün zamlı fiyatı bu kadar gün sürmeden olağan sayılmaz
 OYNAK_DEGISIM = 3        # son GECMIS_GUN günde fiyatı en az bu kadar kez değişen ürün "fiyatı oynak" sayılır
 SAATLIK_SABIT = 1        # saatlik liste, gönderildiği günün sonuna kadar üstte sabit kalır;
+UZUN_SAATLER = {8: "🌅", 16: "☀️"}  # bu saatlerde son 8 saatin listesi de gider, ertesi gün aynı saate kadar sabit kalır
+UZUN_GECIKME = 3         # 8 saatlik liste en çok bu kadar saat gecikmeyle gönderilir, daha geçse atlanır
 GECE_SAATI = 22          # bu saatten sonra gidenler gece görülmeyebileceği için ertesi günün sonuna kadar
 GUNLUK_SABIT = 3         # günlük liste bu kadar gün sabit kalır
 TAKIP_SABIT = 3          # takip edilen ürünün haberi, ürün stoktaysa sabitlenir; en çok bu kadar gün ya da tükenene kadar kalır
@@ -833,6 +835,7 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS takip_sabit (no INTEGER PRIMARY KEY, url TEXT)")  # takip edilen ürünün sabitlenen haberi
     db.execute("CREATE TABLE IF NOT EXISTS ozet (gun TEXT PRIMARY KEY)")  # günlük listesi gönderilen günler
     db.execute("CREATE TABLE IF NOT EXISTS saatlik (bitis REAL PRIMARY KEY)")  # son saatlik listenin bitiş saati
+    db.execute("CREATE TABLE IF NOT EXISTS uzun (bitis REAL PRIMARY KEY)")  # son 8 saatlik listenin bitiş saati
     db.execute("CREATE TABLE IF NOT EXISTS sabitler (no INTEGER PRIMARY KEY, bitis REAL)")  # botun sabitlediği listeler
     db.execute("CREATE TABLE IF NOT EXISTS bildirim (no INTEGER PRIMARY KEY, baslik TEXT, zaman REAL)")  # silinecek "pinned" satırları
     db.execute("CREATE TABLE IF NOT EXISTS sayac (gun TEXT PRIMARY KEY, adet INTEGER)")  # o gün paylaşılan son ürünün numarası
@@ -1277,7 +1280,7 @@ def takip_metni(urun, geldi, eski):
 def mesaj_urunleri(govde):
     """Kanal sayfasındaki bir mesajın ürünleri. Bilgisayardan giden mesajlar da kanalda olduğu için veritabanına değil buraya bakılır."""
     metin = duz_yazi(govde)
-    if re.search("#(günlük|saatlik)liste", metin):
+    if re.search("#(günlük|8?saatlik)liste", metin):
         return []
     siralar = mesaj_siralari(metin)
     metin = re.sub(rf"^({RAKAM}|[–\s])+", "", metin)
@@ -1422,12 +1425,12 @@ def gunluk_ozet(db, gonder):
     db.commit()
 
 
-def saatlik_metni(bas, son, urunler):
+def saatlik_metni(bas, son, urunler, baslik="🕐 <b>Saatlik liste</b>", etiket="#saatlikliste"):
     secilen = sorted(urunler, key=lambda u: (u["oran"], u["fiyat"]), reverse=True)[:SAATLIK_ADET]
-    return (f"🕐 <b>Saatlik liste</b> · {bas:%H:%M}–{son:%H:%M}\n\n"
+    return (f"{baslik} · {bas:%H:%M}–{son:%H:%M}\n\n"
             f"🔥 <b>En yüksek indirimli {len(secilen)} ürün</b>"
             + (f" (toplam {len(urunler)})" if len(urunler) > len(secilen) else "") + "\n" + liste_satirlari(secilen)
-            + "\n#saatlikliste\n\n<i>Paylaşıldıkları andaki fiyatlardır, değişmiş olabilir.</i>")
+            + f"\n{etiket}\n\n<i>Paylaşıldıkları andaki fiyatlardır, değişmiş olabilir.</i>")
 
 
 def saatlik_liste(db, gonder):
@@ -1452,9 +1455,38 @@ def saatlik_liste(db, gonder):
     db.commit()
 
 
-def sabit_bitisi(tur):
-    """Şimdi gönderilen mesajın üstten ineceği gece yarısı. tur: "saat", "gün" ya da "takip"."""
+def uzun_sonu(simdi):
+    """En son geçen 8 saatlik liste saati: bugün 08:00 ya da 16:00, sabah 8'den önceyse dün 16:00."""
+    gun = datetime(simdi.year, simdi.month, simdi.day)
+    return max(a for g in (0, 1) for s in UZUN_SAATLER if (a := gun - timedelta(days=g) + timedelta(hours=s)) <= simdi)
+
+
+def uzun_liste(db, gonder):
+    """08:00'de gece, 16:00'da gündüz paylaşılanların listesini bir kez gönderir. Gönderilemezse sonraki turda yeniden denenir."""
     simdi = datetime.now()
+    son = uzun_sonu(simdi)
+    onceki, = db.execute("SELECT MAX(bitis) FROM uzun").fetchone()
+    if (onceki and onceki >= son.timestamp()) or simdi - son > timedelta(hours=UZUN_GECIKME):
+        return
+    bas = son - timedelta(hours=8)
+    try:
+        urunler = [u for u in kanal_urunleri(bas, son) if not u["bitti"]]
+        if urunler:
+            gonder(saatlik_metni(bas, son, urunler, f"{UZUN_SAATLER[son.hour]} <b>8 saatlik liste</b>", "#8saatlikliste"))
+    except Exception as hata:
+        uyar(f"8 saatlik liste gönderilemedi, sonraki turda yeniden denenecek ({hata})")
+        return
+    yaz(f"8 saatlik liste: {bas:%H:%M}–{son:%H:%M}, {len(urunler)} üründen seçildi")
+    db.execute("DELETE FROM uzun")
+    db.execute("INSERT INTO uzun VALUES (?)", (son.timestamp(),))
+    db.commit()
+
+
+def sabit_bitisi(tur):
+    """Şimdi gönderilen mesajın üstten ineceği an. "uzun" ertesi gün aynı saatte, "saat", "gün" ve "takip" gece yarısı iner."""
+    simdi = datetime.now()
+    if tur == "uzun":
+        return (uzun_sonu(simdi) + timedelta(days=1)).timestamp()
     gun = {"gün": GUNLUK_SABIT, "takip": TAKIP_SABIT}.get(tur, SAATLIK_SABIT + (simdi.hour >= GECE_SAATI))
     return (datetime(simdi.year, simdi.month, simdi.day) + timedelta(days=gun)).timestamp()
 
@@ -1938,6 +1970,7 @@ def main():
         takip_et(db, takip_listesi(), lambda *a: print(takip_metni(*a)))
         print(ozet_metni(datetime.now().date(), kanal_gunu(datetime.now().date())))
         saatlik_liste(db, print)
+        uzun_liste(db, print)
         tur(db, kategoriler, lambda *a: print(kampanya_metni(*a) if isinstance(a[0], list) else mesaj_metni(*a)))
         for site in {urlsplit(k[0]).netloc for k in kategoriler}:  # fiyatlar doğru mu, gözle karşılaştırmak için
             for satir in db.execute("SELECT sku, referans, ad FROM urun WHERE url LIKE ? ORDER BY sku LIMIT 4", (f"https://{site}/%",)):
@@ -1959,6 +1992,7 @@ def main():
     def duzenle(*a): mesaj_duzenle(ayar, *a)
     def ozet():
         saatlik_liste(db, lambda metin: sabit_gonder(ayar, db, "saat", metin))
+        uzun_liste(db, lambda metin: sabit_gonder(ayar, db, "uzun", metin))
         gunluk_ozet(db, lambda metin: sabit_gonder(ayar, db, "gün", metin))
         sabitleri_kaldir(ayar, db)
         bildirimleri_sil(ayar, db)

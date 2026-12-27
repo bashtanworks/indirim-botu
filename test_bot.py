@@ -1050,6 +1050,46 @@ class FiyatTesti(unittest.TestCase):
         simdi[0] = bot.datetime(2026, 12, 25, 23, 1); kanal += [(9, z(19, 59), m(10, 90))] + [(i, z(21), m(i, i)) for i in (11, 12, 13)]; self.kanal_kur(kanal); don()
         self.assertEqual(adlar(), ["13", "12", "11"]); self.assertIn("20:00–23:00", giden[2])   # uzun aradan sonra en çok üç saat geriye gider
 
+    def test_uzun_liste(self):
+        """08:00'de gecenin, 16:00'da gündüzün listesi bir kez gider; ertesi gün aynı saatte iner."""
+        simdi = self.saat_kur(2026, 12, 28, 7, 59); giden = []
+        def z(gun, saat, dk=0): return bot.datetime(2026, 12, gun, saat, dk).astimezone(bot.timezone.utc).isoformat()
+        def m(no, oran, **k): return self.urun_mesaji(no, 100, 100 - oran, **k)
+        def don(gonder=giden.append): bot.uzun_liste(self.db, gonder)
+        def adlar(): return bot.re.findall(r"(?:\.|[🥇🥈🥉]) <a[^>]*>Ürün(\d+) A", giden[-1])
+        def patla(metin): raise RuntimeError("Telegram kapalı")
+        bitti = self.kanal_govdesi(bot.bitti_metni({"ad": "Biten A9", "url": "https://www.trendyol.com/x-p-9", "fiyat": 10.0}, 100, 100))
+        self.kanal_kur([(0, z(27, 10), m(4, 40)), (1, z(27, 23, 59), m(1, 90)), (2, z(28, 0), m(2, 20)), (3, z(28, 3), m(3, 50)), (4, z(28, 5), bitti), (5, z(28, 7, 59), m(5, 30)), (6, z(28, 8), m(6, 70)), (7, z(28, 15, 59), m(7, 80)), (8, z(28, 16), m(8, 95))])
+        don(); self.assertEqual(giden, [])                                           # dünkü 16:00 listesi için artık çok geç
+        simdi[0] = bot.datetime(2026, 12, 28, 8, 1); don(patla); don(); don()
+        self.assertEqual((len(giden), adlar()), (1, ["3", "5", "2"])); self.assertTrue(giden[0].startswith("🌅 <b>8 saatlik liste</b> · 00:00–08:00\n")); self.assertNotIn("Biten", giden[0])
+        self.assertEqual(bot.mesaj_urunleri(self.kanal_govdesi(giden[0])), [])       # liste, başka listeye ürün diye girmez
+        self.assertEqual(bot.sabit_bitisi("uzun"), bot.datetime(2026, 12, 29, 8).timestamp())
+        simdi[0] = bot.datetime(2026, 12, 28, 15, 59); don(); self.assertEqual(len(giden), 1)
+        simdi[0] = bot.datetime(2026, 12, 28, 16, 9); don(); don()
+        self.assertEqual((len(giden), adlar()), (2, ["7", "6"])); self.assertTrue(giden[1].startswith("☀️ <b>8 saatlik liste</b> · 08:00–16:00\n"))
+        self.assertEqual(bot.sabit_bitisi("uzun"), bot.datetime(2026, 12, 29, 16).timestamp())
+        simdi[0] = bot.datetime(2026, 12, 29, 0, 1); don(); self.assertEqual(len(giden), 2)
+        self.assertEqual(bot.sabit_bitisi("uzun"), bot.datetime(2026, 12, 29, 16).timestamp())
+        simdi[0] = bot.datetime(2026, 12, 29, 8, 1); don(); self.assertEqual(len(giden), 2)   # o aralıkta ürün yok
+
+    def test_uzun_liste_turda_gider(self):
+        """--tek turu 8 saatlik listeyi gönderip sabitler; ertesi gün yenisi gelince eskisi iner."""
+        simdi, istekler, no = self.saat_kur(2026, 12, 28, 8, 1), [], [500]
+        def istek(ayar, yontem, **g): istekler.append((yontem, g.get("message_id")))
+        def gonder(ayar, metin, *a): istekler.append(("gönder", metin.split("</b>")[0])); no[0] += 1; return no[0]
+        yeni = {"ayarlari_oku": lambda: {"token": "1:x", "kanal": "@k", "indirim": 10, "aralik": 1}, "veritabani": lambda y: self.db, "tur": lambda *a: (1, 1, 0),
+                "takip_listesi": lambda: [], "saatlik_liste": lambda *a: None, "gunluk_ozet": lambda *a: None, "bildirimleri_sil": lambda *a: None,
+                "telegram_istegi": istek, "telegrama_gonder": gonder, "kanal_urunleri": lambda b, s: [{"ad": "A", "url": "https://x.com/1", "fiyat": 80.0, "eski": 100.0, "oran": 20, "bitti": False}]}
+        for n, ad, y in [(bot, a, v) for a, v in yeni.items()] + [(bot.sys, "argv", ["bot.py", "--tek"]), (bot.sys, "stdout", io.TextIOWrapper(io.BytesIO())), (bot.sys, "stderr", io.TextIOWrapper(io.BytesIO()))]:
+            self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, y)
+        def don(): istekler.clear(); bot.main(); return list(istekler)
+        sabah, ogle = ("gönder", "🌅 <b>8 saatlik liste"), ("gönder", "☀️ <b>8 saatlik liste")
+        self.assertEqual(don(), [sabah, ("pinChatMessage", 501)]); self.assertEqual(don(), [])
+        simdi[0] = bot.datetime(2026, 12, 28, 16, 1); istekler += [0]; bot.main(); self.assertEqual(istekler[1:], [ogle, ("pinChatMessage", 502)])
+        simdi[0] = bot.datetime(2026, 12, 29, 7, 59); self.assertEqual(don(), [])
+        simdi[0] = bot.datetime(2026, 12, 29, 8, 1); self.assertEqual(don(), [sabah, ("pinChatMessage", 503), ("unpinChatMessage", 501)])
+
     def test_liste_sabitlenir(self):
         istekler, bozuk, mesajlar = [], {}, []
         def ac(istek, timeout):
