@@ -65,6 +65,8 @@ KAMPANYA_LISTE = 10      # toplu mesajda ürün bundan çoksa her kategori dokun
 MESAJ_BOYU = 4000        # Telegram'ın sınırı 4096 karakter ve 100 biçim (bağlantı, kalın yazı…);
 MESAJ_BICIMI = 90        # sığmayan ürünler ikinci bir toplu mesajla gider
 KAMPANYA_ARA = 3600      # aynı markanın iki toplu mesajı arasındaki en kısa süre (saniye)
+GIYIM_INDIRIM = 20       # giyimde en az bu kadar indirim aranır (kategoriler.txt'de indirim= yazmıyorsa)
+SESLI = 30               # indirimi bundan düşük mesajlar kanala sessiz gider, telefon ötmez
 KAMPANYA_ESIGI = 10      # indirim sınırı bundan düşük kategoriler (telefon, tablet, laptop) toplanmaz, hemen gider
 EN_AZ_PUAN = 3.5         # puanı bunun altındaki ürün, değerlendirme sayısı aşağıdaki aralıktaysa gönderilmez;
 DUSUK_PUAN_ARALIGI = range(10, 100)  # daha azı puanı belirlemeye yetmez, 100 ve üstü yine gönderilir
@@ -149,9 +151,7 @@ GENEL_SAYFA = r"elektrikli-ev-aletleri(-x-c1104)?/?$|ev-aletleri-yasam"  # karı
 KANAL_SAYFASI = "https://t.me/s/indirimfinder1?before="  # kanalın herkese açık sayfası; listeler ve ürün numarası buradan çıkarılır
 KANAL_MESAJI = "https://t.me/indirimfinder1/"
 OZET_ADET = 10            # gece 00:00'da giden günlük listenin her bölümündeki ürün
-SAATLIK_ADET = 20         # saatlik listedeki ürün
-SAATLIK_EN_AZ = 3         # bir saatte bundan az ürün paylaşıldıysa liste gitmez, ürünler sonraki saatin listesine katılır
-SAATLIK_EN_UZUN = 3       # saatlik liste en çok bu kadar saat geriye gider
+SAATLIK_ADET = 20         # 8 saatlik listedeki ürün
 RAKAM = "[0-9]\ufe0f?\u20e3"  # 5️⃣ gibi bir emoji rakam
 AYLAR = "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık".split()
 GITHUB_DEPO = "bashtanworks/indirim-botu"
@@ -1092,6 +1092,13 @@ def konu_etiketi(adres, urun):
     return " ".join(f"#{k}" for k in konu.split())
 
 
+def en_az_oran(url, urun, en_az_indirim, varsayilan=KAMPANYA_ESIGI):
+    """Ürünün indirim sınırı: giyimde GIYIM_INDIRIM, kategorisine özel sınır yazılmışsa ya da başka üründe kategorininki."""
+    if en_az_indirim == varsayilan and "#erkekgiyim" in konu_etiketi(sayfa_adresi(url, 1), urun).split():
+        return max(en_az_indirim, GIYIM_INDIRIM)
+    return en_az_indirim
+
+
 def indirimli(db, sku, urun, en_az_indirim, en_az_fiyat):
     """fiyati_isle bu ürün için mesaj gönderir mi? Kayıtları değiştirmez."""
     satir = db.execute("SELECT referans FROM urun WHERE sku=?", (sku,)).fetchone()
@@ -1603,28 +1610,6 @@ def saatlik_metni(bas, son, urunler, baslik="🕐 <b>Saatlik liste</b>", etiket=
             + f"\n{etiket}\n\n<i>{LISTE_NOTU}</i>")
 
 
-def saatlik_liste(db, gonder):
-    """Saat dolunca bir kez, biten saatte paylaşılanların listesini gönderir. Gönderilemezse sonraki turda yeniden denenir."""
-    son = datetime.now().replace(minute=0, second=0, microsecond=0)
-    onceki, = db.execute("SELECT MAX(bitis) FROM saatlik").fetchone()
-    if onceki and onceki >= son.timestamp():
-        return
-    bas = max(datetime.fromtimestamp(onceki), son - timedelta(hours=SAATLIK_EN_UZUN)) if onceki else son - timedelta(hours=1)
-    try:
-        urunler = [u for u in kanal_urunleri(bas, son) if not u["bitti"]]
-        if len(urunler) < SAATLIK_EN_AZ:
-            yaz(f"Saatlik liste: {bas:%H:%M} sonrasında {len(urunler)} ürün var, sonraki saate kaldı")
-            return
-        listeyi_gonder(db, gonder, "saat", bas, son, urunler)
-    except Exception as hata:
-        uyar(f"Saatlik liste gönderilemedi, sonraki turda yeniden denenecek ({hata})")
-        return
-    yaz(f"Saatlik liste: {bas:%H:%M}–{son:%H:%M}, {len(urunler)} üründen seçildi")
-    db.execute("DELETE FROM saatlik")
-    db.execute("INSERT INTO saatlik VALUES (?)", (son.timestamp(),))
-    db.commit()
-
-
 def uzun_sonu(simdi):
     """En son geçen 8 saatlik liste saati: bugün 08:00 ya da 16:00, sabah 8'den önceyse dün 16:00."""
     gun = datetime(simdi.year, simdi.month, simdi.day)
@@ -1884,8 +1869,8 @@ def dugmeler(liste, bitti=False):
 def mesaj_gonder(ayar, *a):
     """a: tek ürün için (urun, eski, oran), toplu mesaj için yalnızca liste. Mesajın numarasını döndürür."""
     if isinstance(a[0], list):
-        return telegrama_gonder(ayar, kampanya_metni(a[0]), dugmeler(a[0]))
-    return telegrama_gonder(ayar, mesaj_metni(*a), dugmeler([a]))
+        return telegrama_gonder(ayar, kampanya_metni(a[0]), dugmeler(a[0]), sessiz=max(oran for *_, oran in a[0]) < SESLI)
+    return telegrama_gonder(ayar, mesaj_metni(*a), dugmeler([a]), sessiz=a[2] < SESLI or bool(a[0].get("yeni_satici")))
 
 
 def mesaj_duzenle(ayar, no, liste, son, bitti):
@@ -1919,11 +1904,13 @@ def telegram_istegi(ayar, yontem, **govde):
             time.sleep(2)
 
 
-def telegrama_gonder(ayar, metin, dugme=None, no=None):
+def telegrama_gonder(ayar, metin, dugme=None, no=None, sessiz=False):
     """Mesajı gönderir, no verilirse o numaralı mesajı düzenler. Mesajın numarasını döndürür."""
     govde = {"chat_id": ayar["kanal"], "text": metin, "parse_mode": "HTML"}
     if no:
         govde["message_id"] = no
+    elif sessiz:
+        govde["disable_notification"] = True
     if dugme:
         govde["reply_markup"] = {"inline_keyboard": [dugme]}
     for kalan in (2, 1, 0):
@@ -2081,12 +2068,13 @@ def tur(db, kategoriler, gonder, duzenle=None):
         toplanir = en_az_indirim >= KAMPANYA_ESIGI
         if toplanir:
             marka_sayisi.update(marka(u) for s, u in urunler.items()
-                                if s not in gorulen and indirimli(db, s, u, en_az_indirim, en_az_fiyat))
+                                if s not in gorulen and indirimli(db, s, u, en_az_oran(url, u, en_az_indirim), en_az_fiyat))
             toplu |= {m for m, n in marka_sayisi.items() if n > KAMPANYA_SINIRI}
         for sku, urun in urunler.items():
             if sku in gorulen:
                 continue
             gorulen.add(sku)
+            sinir = en_az_oran(url, urun, en_az_indirim)
             if sku in bekleyen:
                 bekleyeni_guncelle(db, sku, urun["fiyat"])
 
@@ -2094,21 +2082,21 @@ def tur(db, kategoriler, gonder, duzenle=None):
                 if elenir(u):
                     return
                 u["sku"] = sku
-                if satici_degisti(db, sku, u, eski, en_az_indirim):
+                if satici_degisti(db, sku, u, eski, sinir):
                     u["yeni_satici"] = True
                 gecmisi_ekle(db, sku, u, time.time())
                 u["etiket"] = u.get("etiket", []) + [konu_etiketi(sayfa_adresi(url, 1), u)]
                 if u.get("yeni_satici"):
                     tek_gonder(u, eski, oran)  # kampanya değil, toplu mesaja katılmaz
                 elif toplanir and marka(u) in toplu:
-                    beklet(db, sku, u, eski, en_az_indirim)
+                    beklet(db, sku, u, eski, sinir)
                 else:
                     tek_gonder(u, eski, oran)
                     if toplanir:
                         tekler[marka(u)] += 1
 
             try:
-                sahte += fiyati_isle(db, sku, urun, time.time(), en_az_indirim, isle, en_az_fiyat) is None
+                sahte += fiyati_isle(db, sku, urun, time.time(), sinir, isle, en_az_fiyat) is None
                 if urun.get("satici"):  # mesaj gidemediyse buraya gelinmez, sonraki turda aynı kayda göre karar verilir
                     db.execute("INSERT OR REPLACE INTO satici VALUES (?,?,?,?)", (sku, urun["satici"], urun["fiyat"], time.time()))
             except MesajSiniri:
@@ -2173,7 +2161,6 @@ def main():
         db = veritabani(KLASOR / "deneme.db")
         takip_et(db, takip_listesi(), lambda *a: print(takip_metni(*a)))
         print(ozet_metni(datetime.now().date(), kanal_gunu(datetime.now().date())))
-        saatlik_liste(db, print)
         uzun_liste(db, print)
         tur(db, kategoriler, lambda *a: print(kampanya_metni(*a) if isinstance(a[0], list) else mesaj_metni(*a)))
         for site in {urlsplit(k[0]).netloc for k in kategoriler}:  # fiyatlar doğru mu, gözle karşılaştırmak için
@@ -2196,7 +2183,6 @@ def main():
     def duzenle(*a): mesaj_duzenle(ayar, *a)
     def liste_duzenle(no, metin): telegrama_gonder(ayar, metin, None, no)
     def ozet():
-        saatlik_liste(db, lambda metin: sabit_gonder(ayar, db, "saat", metin))
         uzun_liste(db, lambda metin: sabit_gonder(ayar, db, "uzun", metin))
         gunluk_ozet(db, lambda metin: sabit_gonder(ayar, db, "gün", metin))
         haftalik_liste(db, lambda metin: sabit_gonder(ayar, db, "hafta", metin))

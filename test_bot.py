@@ -13,6 +13,7 @@ class FiyatTesti(unittest.TestCase):
         self.addCleanup(self.db.close)
         def ag_yok(*a, **k): raise OSError("testte ağ yok")
         self.addCleanup(setattr, bot.urllib.request, "urlopen", bot.urllib.request.urlopen); bot.urllib.request.urlopen = ag_yok
+        self.addCleanup(setattr, bot, "GIYIM_INDIRIM", bot.GIYIM_INDIRIM); bot.GIYIM_INDIRIM = 10  # öbür testler giyimle, genel sınırla dener
         self.addCleanup(setattr, bot.time, "sleep", bot.time.sleep); bot.time.sleep = lambda s: None  # yeniden denemeler testi bekletmesin
 
     def gor(self, fiyat, saat, gonder=None):
@@ -1036,26 +1037,6 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(json.loads(self.db.execute("SELECT liste FROM gonderi WHERE no=105").fetchone()[0])[0][0]["sira"], 16)  # "bitti" olunca da numarası kalır
         simdi[0] = bot.datetime(2026, 12, 25, 0, 0, 1); fiyat[21] = 80; don(gonder, 90); self.assertEqual(siralar[5:], [(1, 1)])
 
-    def test_saatlik_liste(self):
-        simdi = self.saat_kur(2026, 12, 25, 14, 0, 40); giden = []
-        def z(saat, dk=0, sn=0): return bot.datetime(2026, 12, 25, saat, dk, sn).astimezone(bot.timezone.utc).isoformat()
-        def m(no, oran, **k): return self.urun_mesaji(no, 100, 100 - oran, **k)
-        def don(gonder=giden.append): bot.saatlik_liste(self.db, gonder)
-        def adlar(): return bot.re.findall(r"(?:\.|[🥇🥈🥉]) <a[^>]*>Ürün(\d+) A", giden[-1])
-        bitti = self.kanal_govdesi(bot.bitti_metni({"ad": "Biten A9", "url": "https://www.trendyol.com/x-p-9", "fiyat": 10.0}, 100, 100))
-        kanal = [(1, z(12, 59, 59), m(1, 60)), (2, z(13), m(2, 20)), (3, z(13, 20), m(3, 50, sira=7)), (4, z(13, 30), bitti), (5, z(13, 59, 59), m(5, 30)), (6, z(14), m(6, 70))]
-        self.kanal_kur(kanal)
-        def patla(metin): raise RuntimeError("Telegram kapalı")
-        don(patla); don(); don()
-        self.assertEqual((len(giden), adlar()), (1, ["3", "5", "2"])); self.assertIn("13:00–14:00", giden[0]); self.assertIn('/3">No 7</a>', giden[0])
-        self.assertNotIn("Biten A9", giden[0])
-        simdi[0] = bot.datetime(2026, 12, 25, 15, 5); kanal.append((7, z(14, 50), m(7, 40))); self.kanal_kur(kanal); don()
-        self.assertEqual(len(giden), 1)                                              # iki ürün var: sonraki saatle birleşir
-        simdi[0] = bot.datetime(2026, 12, 25, 16, 1); kanal.append((8, z(15, 10), m(8, 15))); self.kanal_kur(kanal); don(); don()
-        self.assertEqual((len(giden), adlar()), (2, ["6", "7", "8"])); self.assertIn("14:00–16:00", giden[1])
-        simdi[0] = bot.datetime(2026, 12, 25, 23, 1); kanal += [(9, z(19, 59), m(10, 90))] + [(i, z(21), m(i, i)) for i in (11, 12, 13)]; self.kanal_kur(kanal); don()
-        self.assertEqual(adlar(), ["13", "12", "11"]); self.assertIn("20:00–23:00", giden[2])   # uzun aradan sonra en çok üç saat geriye gider
-
     def test_uzun_liste(self):
         """08:00'de gecenin, 16:00'da gündüzün listesi bir kez gider; ertesi gün aynı saatte iner."""
         simdi = self.saat_kur(2026, 12, 28, 7, 59); giden = []
@@ -1102,7 +1083,7 @@ class FiyatTesti(unittest.TestCase):
             if mesaj: istekler.append(("düzenle", mesaj, "⛔ bitti" in metin)); return mesaj
             istekler.append(("gönder", metin.split("</b>")[0])); no[0] += 1; return no[0]
         yeni = {"ayarlari_oku": lambda: {"token": "1:x", "kanal": "@k", "indirim": 10, "aralik": 1}, "veritabani": lambda y: self.db, "tur": lambda *a: (1, 1, 0),
-                "takip_listesi": lambda: [], "saatlik_liste": lambda *a: None, "gunluk_ozet": lambda *a: None, "bildirimleri_sil": lambda *a: None,
+                "takip_listesi": lambda: [], "gunluk_ozet": lambda *a: None, "bildirimleri_sil": lambda *a: None,
                 "izlenenler": lambda db: [], "gecerli_indirimler": lambda *a: [], "telegram_istegi": istek, "telegrama_gonder": gonder, "kanal_urunleri": lambda b, s: [{"ad": "A", "url": "https://x.com/1", "fiyat": 80.0, "eski": 100.0, "oran": 20, "bitti": False}]}
         for n, ad, y in [(bot, a, v) for a, v in yeni.items()] + [(bot.sys, "argv", ["bot.py", "--tek"]), (bot.sys, "stdout", io.TextIOWrapper(io.BytesIO())), (bot.sys, "stderr", io.TextIOWrapper(io.BytesIO()))]:
             self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, y)
@@ -1441,6 +1422,28 @@ class FiyatTesti(unittest.TestCase):
         self.assertTrue(m.startswith("🏆 <b>Haftanın en iyileri</b> · 28 Aralık–3 Ocak\n")); self.assertEqual(bot.re.findall(r">Ürün(\d) A", m), ["3", "1"]); self.assertIn("<b>35 TL</b> (%65)", m)
         self.assertEqual(bot.mesaj_urunleri(self.kanal_govdesi(m)), []); self.assertEqual(bot.sabit_bitisi("hafta"), t(2027, 1, 6))
         self.assertEqual(bot.hafta_sonu(bot.datetime(2026, 12, 29, 21)), bot.datetime(2026, 12, 27, 20)); simdi[0] = bot.datetime(2027, 1, 9, 20, 1); don(); self.assertEqual(len(giden), 1)
+
+    def test_giyim_siniri(self):
+        bot.GIYIM_INDIRIM = 20
+        giyim, ayakkabi, genel = "https://www.koton.com/erkek-kazak-suveter/", "https://www.trendyol.com/erkek-ayakkabi-x-g2-c114", "https://www.trendyol.com/kahve-makinesi-x-c1079"
+        def u(url): return {"ad": "Koton Kazak", "url": url, "fiyat": 1.0}
+        self.assertEqual([bot.en_az_oran(x, u(x), 10) for x in (giyim, giyim + "?page=2", ayakkabi, genel)], [20, 20, 10, 10]); self.assertEqual(bot.en_az_oran(giyim, u(giyim), 5), 5)
+        fiyat = {"a": 100.0, "b": 100.0}
+        for n, ad, y in ((bot, "kategoriyi_cek", lambda url: {k: {"ad": f"{k * 5} Kazak", "url": f"https://www.koton.com/{k}", "fiyat": f} for k, f in fiyat.items()}), (bot, "satis_bilgisi_ekle", lambda u: None)):
+            self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, y)
+        def don(): self.giden.clear(); bot.tur(self.db, [(giyim, 10, 0, 0)], lambda *a: self.giden.append(a)); return [a[0]["url"][-1] for a in self.giden]
+        don(); fiyat.update(a=81.0, b=79.0); self.assertEqual(don(), ["b"]); fiyat["a"] = 78.0; self.assertEqual(don(), ["a"])   # küçük düşüşler birikince yine yazılır
+
+    def test_sessiz(self):
+        """Küçük indirim ve satıcı değişimi sessiz, büyük indirim ve toplu mesajda en az biri büyükse sesli gider."""
+        gonderilen = []
+        def ac(istek, timeout): gonderilen.append(json.loads(istek.data)); return io.BytesIO(b'{"result": {"message_id": 1}}')
+        bot.urllib.request.urlopen = ac; ayar = {"token": "1:x", "kanal": "@k"}
+        def sessiz(*a): bot.mesaj_gonder(ayar, *a); return gonderilen[-1].get("disable_notification", False)
+        def u(**k): return {"ad": "A", "url": "https://www.trendyol.com/x-p-1", "fiyat": 50.0, **k}
+        self.assertEqual([sessiz(u(), 100.0, o) for o in (10, 29.9, 30, 80)], [True, True, False, False]); self.assertTrue(sessiz(u(yeni_satici=True), 100.0, 80))
+        self.assertTrue(sessiz([(u(), 100.0, 29), (u(), 100.0, 12)])); self.assertFalse(sessiz([(u(), 100.0, 31), (u(), 100.0, 12)]))
+        bot.telegrama_gonder(ayar, "liste"); self.assertNotIn("disable_notification", gonderilen[-1])
 
     def test_emojiler(self):
         """İndirim ve kazanç büyüdükçe emoji artar; çok azalan stok 🚨 ile yazılır; kanaldan geri okuma bozulmaz."""
