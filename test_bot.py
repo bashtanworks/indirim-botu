@@ -1073,6 +1073,21 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(bot.sabit_bitisi("uzun"), bot.datetime(2026, 12, 29, 16).timestamp())
         simdi[0] = bot.datetime(2026, 12, 29, 8, 1); don(); self.assertEqual(len(giden), 2)   # o aralıkta ürün yok
 
+    def test_yaniti_gelmeyen_sabit_unutulmaz(self):
+        """Sabitleme isteğinin yanıtı gelmezse de süre kayıtlıdır ve mesaj günü gelince iner; numarasız mesaj sabitlenmez."""
+        simdi, istekler, no = self.saat_kur(2026, 12, 28, 10, 1), [], [70]
+        def istek(ayar, yontem, **g):
+            istekler.append((yontem, g["message_id"]))
+            if yontem == "pinChatMessage": raise TimeoutError()
+        for ad, y in (("telegram_istegi", istek), ("telegrama_gonder", lambda *a: no[0]), ("uyar", lambda m: None)):
+            self.addCleanup(setattr, bot, ad, getattr(bot, ad)); setattr(bot, ad, y)
+        self.assertEqual(bot.sabit_gonder({}, self.db, "saat", "🕐 x"), 70); self.db.rollback()
+        simdi[0] = bot.datetime(2026, 12, 28, 23, 59); bot.sabitleri_kaldir({}, self.db); self.assertEqual(istekler, [("pinChatMessage", 70)])
+        simdi[0] = bot.datetime(2026, 12, 29, 0, 1); bot.sabitleri_kaldir({}, self.db); bot.sabitleri_kaldir({}, self.db)
+        self.assertEqual(istekler[1:], [("unpinChatMessage", 70)])
+        no[0] = None; self.assertIsNone(bot.sabit_gonder({}, self.db, "saat", "🕐 x")); self.assertEqual(len(istekler), 2)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM sabitler").fetchone()[0], 0)
+
     def test_uzun_liste_turda_gider(self):
         """--tek turu 8 saatlik listeyi gönderip sabitler; ertesi gün yenisi gelince eskisi iner."""
         simdi, istekler, no = self.saat_kur(2026, 12, 28, 8, 1), [], [500]

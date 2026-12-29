@@ -1494,12 +1494,20 @@ def sabit_bitisi(tur):
 def sabit_gonder(ayar, db, tur, metin, dugme=None):
     """Mesajı gönderip kanalın üstüne sabitler; süresi dolunca sabitleri_kaldir indirir. Sabitlenemese de mesaj gitmiştir."""
     no = telegrama_gonder(ayar, metin, dugme)
+    if not no:
+        uyar("Mesajın numarası okunamadı, sabitlenmedi")
+        return no
     try:
-        telegram_istegi(ayar, "pinChatMessage", message_id=no, disable_notification=True)
+        # Süre önce yazılır: sabitlenip yanıtı gelmeyen mesaj da günü gelince indirilir, üstte unutulmaz.
         db.execute("INSERT OR REPLACE INTO sabitler VALUES (?,?)", (no, sabit_bitisi(tur)))
         db.execute("INSERT OR REPLACE INTO bildirim VALUES (?,?,?)", (no, duz_yazi(metin).splitlines()[0], time.time()))
         db.commit()
+        telegram_istegi(ayar, "pinChatMessage", message_id=no, disable_notification=True)
     except Exception as hata:
+        if 400 <= getattr(hata, "kod", 0) < 500:  # Telegram açıkça reddetti: mesaj sabitlenmedi, izlenecek bir şey yok
+            db.execute("DELETE FROM sabitler WHERE no=?", (no,))
+            db.execute("DELETE FROM bildirim WHERE no=?", (no,))
+            db.commit()
         uyar(f"Mesaj sabitlenirken sorun çıktı ({hata})")
     return no
 
