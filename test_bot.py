@@ -1330,6 +1330,54 @@ class FiyatTesti(unittest.TestCase):
         with self.assertRaises(HTTPError): next(bot.kanal_sayfalari())
         self.assertEqual(len(istekler), 1)
 
+    def test_satici_degisimi(self):
+        """Ucuz satıcı öne çıkınca "indirim" yazılmaz; aynı satıcı indirirse yazılır; satıcısı bilinmeyen eskisi gibidir."""
+        def dene(gecmis, satici, fiyat=50.0, eski=100.0):
+            self.db.execute("DELETE FROM satici")
+            self.db.executemany("INSERT OR REPLACE INTO satici VALUES ('1',?,?,?)", gecmis)
+            return bot.satici_degisti(self.db, "1", {"fiyat": fiyat, "satici": satici}, eski, 10)
+        for beklenen, gecmis, satici in (
+                (True, [(1, 100, 5)], 2), (False, [(1, 100, 5)], 1), (False, [], 2), (False, [(1, 100, 5)], None), (False, [(1, 90, 5)], 2),
+                (True, [(1, 100.4, 5)], 2), (False, [(1, 100, 5), (2, 100, 9)], 2),   # son eski fiyatı 2 veriyordu
+                (True, [(2, 100, 1), (2, 50, 3), (1, 100, 5)], 2),                    # iki satıcı arasında gidip geliyor
+                (False, [(2, 80, 3), (1, 100, 5)], 2), (True, [(2, 55, 3), (1, 100, 5)], 2)):  # kendi fiyatını da indirdi / indirmedi
+            self.assertIs(dene(gecmis, satici), beklenen, (gecmis, satici))
+
+    def test_satici_degisimi_turda(self):
+        simdi, bozuk, giden = [1e9], [], []
+        urunler = {str(i): {"ad": f"DeFacto Kazak {i}{'abcdefghijkl'[i] * 4}", "url": f"https://www.trendyol.com/x-p-{i}", "fiyat": 100.0 + i, "satici": 1} for i in range(12)}
+        def gonder(*a):
+            if bozuk: raise bozuk.pop()
+            giden.append(a); return len(giden)
+        for n, ad, y in ((bot, "kategoriyi_cek", lambda url: {k: dict(u) for k, u in urunler.items()}), (bot, "satis_bilgisi_ekle", lambda u: None), (bot.time, "time", lambda: simdi[0])):
+            self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, y)
+        def don(): giden.clear(); simdi[0] += 600; bot.tur(self.db, [("https://www.trendyol.com/a-x-c1", 10, 0, 0)], gonder); return [(a[0]["url"][-1], bool(a[0].get("yeni_satici"))) for a in giden if not isinstance(a[0], list)]
+        self.assertEqual(don(), [])
+        urunler["1"].update(fiyat=50.0, satici=2); urunler["2"].update(fiyat=50.0)
+        bozuk.append(OSError("ağ yok")); self.assertEqual(don(), [("2", False)])
+        self.assertEqual(don(), [("1", True)])                                       # gönderilemeyen, sonraki turda da doğru anlaşılır
+        self.assertTrue(json.loads(self.db.execute("SELECT liste FROM gonderi ORDER BY no LIMIT 1").fetchone()[0])[0][0]["yeni_satici"])
+        for i in range(3, 12): urunler[str(i)]["fiyat"] = 60.0 + i
+        urunler["0"].update(fiyat=40.0, satici=3)
+        self.assertEqual(don(), [("0", True)])                                       # kampanyayla birlikte gelse de ayrı yazılır
+
+    def test_satici_degisimi_mesaji(self):
+        u = {"ad": "Roborock Süpürge", "url": "https://www.trendyol.com/x-p-1", "fiyat": 44999.0, "sira": 324, "yeni_satici": True, "etiket": ["🏪 Satıcı: Mi Shop"]}
+        m, b = bot.mesaj_metni(u, 98100.0, 54.1), bot.bitti_metni(u, 98100.0, 98100.0)
+        self.assertTrue(m.startswith("3️⃣2️⃣4️⃣ 🔄 <b>Daha ucuz satıcı çıktı</b> · Trendyol\n")); self.assertIn("\nÖnceki satıcıya göre 53.101 TL daha ucuz\n", m)
+        for yok in ("🔥", "💰", "%54", "indirim"): self.assertNotIn(yok, m)
+        self.assertIn("⛔ <b>Ucuz satıcı artık yok</b>", b)
+        normal = bot.mesaj_metni({**u, "yeni_satici": False, "url": "https://www.trendyol.com/x-p-2", "sira": 325}, 98100.0, 54.1); self.assertIn("🔥🔥 <b>%54 indirim", normal)
+        for metin, yeni in ((m, True), (b, True), (normal, False)):
+            o, = bot.mesaj_urunleri(self.kanal_govdesi(metin)); self.assertEqual((o["ad"], o["oran"], o["yeni_satici"]), ("Roborock Süpürge", 54, yeni))
+        self.kanal_kur([(1, "2026-12-29T10:00:00+00:00", self.kanal_govdesi(m)), (2, "2026-12-29T10:01:00+00:00", self.kanal_govdesi(normal)), (3, "2026-12-29T10:02:00+00:00", self.kanal_govdesi(b))])
+        self.assertEqual([x["sira"] for x in bot.kanal_gunu(bot.datetime(2026, 12, 29))], [325])   # listelere yalnızca gerçek indirim girer
+
+    def test_trendyol_saticisi(self):
+        asil = bot.json_ld_ayikla; self.addCleanup(setattr, bot, "json_ld_ayikla", asil); bot.json_ld_ayikla = lambda s, a: {"762": {}, "9": {}}
+        kart = '{"cardType":"PRODUCT","url":"\\u002Fapple\\u002Fiphone-p-762?boutiqueId=61&merchantId=925221","title":1}'
+        self.assertEqual(bot.trendyol_ayikla(kart, "u")["762"]["satici"], 925221); self.assertNotIn("satici", bot.trendyol_ayikla(kart, "u")["9"])
+
     def test_emojiler(self):
         """İndirim ve kazanç büyüdükçe emoji artar; çok azalan stok 🚨 ile yazılır; kanaldan geri okuma bozulmaz."""
         def mesaj(oran, eski=100.0, etiket=()):

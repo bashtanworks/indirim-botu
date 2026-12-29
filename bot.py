@@ -71,6 +71,8 @@ DUSUK_PUAN_ARALIGI = range(10, 100)  # daha azı puanı belirlemeye yetmez, 100 
 YINELEME = 86400         # aynı mağazada aynı ad ve fiyat bu kadar saniye içinde ikinci kez gönderilmez
 ALEVLER = ((80, 6), (70, 5), (60, 3), (50, 2), (30, 1))  # (yüzde kaç ve üstü indirim, kaç 🔥); daha azı 📉
 KAZANC = ((10000, 3), (5000, 2), (0, 1))  # (kaç TL ve üstü kazanç, kaç 💰)
+YENI_SATICI = "Daha ucuz satıcı çıktı"  # fiyat indirimden değil, satıcı değişince düştüyse; bunlar indirim listelerine girmez
+UCUZ_SATICI_BITTI = "Ucuz satıcı artık yok"
 SON_URUN = 3             # stokta bu kadar ya da daha az kaldıysa ⏳ yerine 🚨
 MADALYA = {1: "🥇", 2: "🥈", 3: "🥉"}  # listelerde ilk üçün numarası yerine
 MARKALAR = {  # ürün adının ilk sözcüğü: marka
@@ -772,6 +774,9 @@ def satis_bilgisi_ekle(urun):
 
 def trendyol_ayikla(sayfa, adres):
     urunler = json_ld_ayikla(sayfa, adres)
+    for no, satici in re.findall(r'"url":"[^"]*?-p-(\d+)[^"]*?merchantId=(\d+)', sayfa):
+        if no in urunler:
+            urunler[no]["satici"] = int(satici)
     for no, etiket in trendyol_etiketleri(sayfa).items():
         if no in urunler:
             urunler[no]["etiket"] = etiket
@@ -835,6 +840,9 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS takip_sabit (no INTEGER PRIMARY KEY, url TEXT)")  # takip edilen ürünün sabitlenen haberi
     db.execute("CREATE TABLE IF NOT EXISTS ozet (gun TEXT PRIMARY KEY)")  # günlük listesi gönderilen günler
     db.execute("CREATE TABLE IF NOT EXISTS saatlik (bitis REAL PRIMARY KEY)")  # son saatlik listenin bitiş saati
+    # Hangi satıcı hangi fiyatla en son ne zaman görüldü; fiyatı düşen ürünün satıcısı mı değişti diye bakılır
+    db.execute("CREATE TABLE IF NOT EXISTS satici (sku TEXT, satici INTEGER, fiyat REAL, son REAL,"
+               " PRIMARY KEY (sku, satici, fiyat)) WITHOUT ROWID")
     db.execute("CREATE TABLE IF NOT EXISTS uzun (bitis REAL PRIMARY KEY)")  # son 8 saatlik listenin bitiş saati
     db.execute("CREATE TABLE IF NOT EXISTS sabitler (no INTEGER PRIMARY KEY, bitis REAL)")  # botun sabitlediği listeler
     db.execute("CREATE TABLE IF NOT EXISTS bildirim (no INTEGER PRIMARY KEY, baslik TEXT, zaman REAL)")  # silinecek "pinned" satırları
@@ -922,6 +930,18 @@ def eski_fiyat(db, sku, fiyat, referans, en_az_indirim, simdi):
         if not yeterli(olagan) or (ilk_ucuz == 0 and zamli < ZAM_OLAGAN_GUN * 86400):
             return max([fiyat] + [f for _, f in donemler if not yeterli(f)]), True
     return (min(olagan, referans) if yeterli(olagan) else referans), False
+
+
+def satici_degisti(db, sku, urun, eski, en_az_indirim):
+    """Fiyat indirim yapıldığı için değil, daha ucuz bir satıcı öne çıktığı için mi düştü? Bilinmiyorsa False."""
+    if not urun.get("satici"):
+        return False
+    eskisi = db.execute("SELECT satici FROM satici WHERE sku=? AND ABS(fiyat - ?) <= ? ORDER BY son DESC, satici=? DESC LIMIT 1",
+                        (sku, eski, eski * 0.005, urun["satici"])).fetchone()  # eski fiyatla en son satan
+    if not eskisi or eskisi[0] == urun["satici"]:
+        return False
+    kendi = db.execute("SELECT fiyat FROM satici WHERE sku=? AND satici=? ORDER BY son DESC LIMIT 1", (sku, urun["satici"])).fetchone()
+    return not kendi or (kendi[0] - urun["fiyat"]) / kendi[0] * 100 < en_az_indirim  # kendi fiyatını da yeterince indirdiyse gerçek indirim
 
 
 def fiyati_isle(db, sku, urun, simdi, en_az_indirim, gonder, en_az_fiyat=0):
@@ -1161,7 +1181,7 @@ def gonderiyi_kaydet(db, no, liste, simdi):
         db.execute("DELETE FROM gonderi_urun WHERE sku=? AND bitti=1", (urun["sku"],))
         db.execute("INSERT OR REPLACE INTO gonderi_urun VALUES (?,?,?,?,?,0)",
                    (no, urun["sku"], eski, urun["fiyat"], urun["fiyat"]))
-    alanlar = ("ad", "url", "fiyat", "aciklama", "etiket", "sira", "oynak")
+    alanlar = ("ad", "url", "fiyat", "aciklama", "etiket", "sira", "oynak", "yeni_satici")
     db.execute("INSERT OR REPLACE INTO gonderi VALUES (?,?,0,?)", (no, simdi, json.dumps(
         [({k: urun[k] for k in alanlar if k in urun}, eski, oran) for urun, eski, oran in liste], ensure_ascii=False)))
 
@@ -1310,6 +1330,7 @@ def mesaj_urunleri(govde):
             oran = 0
         if oran > 0:
             urunler.append({"ad": ad, "url": html.unescape(url), "eski": eski, "fiyat": yeni, "oran": oran, "bitti": bitti,
+                            "yeni_satici": metin.startswith((f"🔄 {YENI_SATICI}", f"⛔ {UCUZ_SATICI_BITTI}")),
                             "sira": siralar[0] + i if siralar else None, "kategori": kategori})
         kategori = sonraki
     return urunler
@@ -1344,7 +1365,9 @@ def kanal_sayfalari(once=10 ** 8):
 
 
 def kanal_urunleri(bas, son):
-    """Bu aralıkta kanalda paylaşılan ürünler; aynı ürün ve aynı markanın fiyatı aynı biçimde inen benzerleri (renkler) bir kez."""
+    """Bu aralıkta kanalda paylaşılan ürünler; aynı ürün ve aynı markanın fiyatı aynı biçimde inen benzerleri (renkler) bir kez.
+
+    Satıcı değiştiği için ucuzlayanlar indirim sayılmaz, listelere girmez."""
     bas, son, govdeler = bas.astimezone(), son.astimezone(), {}
     for mesajlar in kanal_sayfalari():
         govdeler.update((no, govde) for no, zaman, govde in mesajlar if bas <= zaman < son)
@@ -1354,6 +1377,8 @@ def kanal_urunleri(bas, son):
     for no in sorted(govdeler):
         tekil.update((u["url"], {**u, "mesaj": no}) for u in mesaj_urunleri(govdeler[no]))
     for u in tekil.values():
+        if u["yeni_satici"]:
+            continue
         sonuc.setdefault((urun_markasi(u), urlsplit(u["url"]).netloc, u["fiyat"], u["oran"]), u)
     return list(sonuc.values())
 
@@ -1581,11 +1606,14 @@ def etiket_yazisi(etiket):
 def mesaj_metni(urun, eski, oran):
     etiketler = urun.get("etiket", [])
     ust, alt = etiket_satirlari(etiketler)
+    fark = tl(round(eski - urun["fiyat"]))
+    baslik, kazanc = ((f"🔄 <b>{YENI_SATICI}</b>", f"Önceki satıcıya göre {fark} daha ucuz") if urun.get("yeni_satici") else
+                      (f"{alev(oran)} <b>%{int(oran)} indirim</b>", f"{'💰' * kademe(KAZANC, eski - urun['fiyat'])} {fark} daha ucuz"))
     return (
-        f"{sira_basligi(urun)}{alev(oran)} <b>%{int(oran)} indirim</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
+        f"{sira_basligi(urun)}{baslik} · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
         f"{ust}\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
-        f"{'💰' * kademe(KAZANC, eski - urun['fiyat'])} {tl(round(eski - urun['fiyat']))} daha ucuz\n"
+        f"{kazanc}\n"
         + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
         + "".join(f"{etiket_yazisi(e)}\n" for e in etiketler if e[0] != "#")
         + alt +
@@ -1600,7 +1628,7 @@ def sira_basligi(urun):
 
 def bitti_metni(urun, eski, son):
     ust, alt = etiket_satirlari(urun.get("etiket", []))
-    return (f"{sira_basligi(urun)}⛔ <b>İndirim bitti</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
+    return (f"{sira_basligi(urun)}⛔ <b>{UCUZ_SATICI_BITTI if urun.get('yeni_satici') else 'İndirim bitti'}</b> · {SITELER[urlsplit(urun['url']).netloc][0]}\n"
             f"{ust}\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
             f"Fiyatı şimdi <b>{tl(son)}</b>\n<s>{tl(eski)} → {tl(urun['fiyat'])}</s>\n{alt}")
 
@@ -1905,9 +1933,13 @@ def tur(db, kategoriler, gonder, duzenle=None):
                 if elenir(u):
                     return
                 u["sku"] = sku
+                if satici_degisti(db, sku, u, eski, en_az_indirim):
+                    u["yeni_satici"] = True
                 gecmisi_ekle(db, sku, u, time.time())
                 u["etiket"] = u.get("etiket", []) + [konu_etiketi(sayfa_adresi(url, 1), u)]
-                if toplanir and marka(u) in toplu:
+                if u.get("yeni_satici"):
+                    tek_gonder(u, eski, oran)  # kampanya değil, toplu mesaja katılmaz
+                elif toplanir and marka(u) in toplu:
                     beklet(db, sku, u, eski, en_az_indirim)
                 else:
                     tek_gonder(u, eski, oran)
@@ -1916,6 +1948,8 @@ def tur(db, kategoriler, gonder, duzenle=None):
 
             try:
                 sahte += fiyati_isle(db, sku, urun, time.time(), en_az_indirim, isle, en_az_fiyat) is None
+                if urun.get("satici"):  # mesaj gidemediyse buraya gelinmez, sonraki turda aynı kayda göre karar verilir
+                    db.execute("INSERT OR REPLACE INTO satici VALUES (?,?,?,?)", (sku, urun["satici"], urun["fiyat"], time.time()))
             except MesajSiniri:
                 ertelenen += 1
             except Exception as hata:
@@ -1923,6 +1957,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
                 yaz(f"Gönderilemedi, sonra yeniden denenecek: {hata}")
             gonderilen_fiyati_izle(db, sku, urun["fiyat"])
     db.execute("DELETE FROM gecmis WHERE son < ?", (time.time() - GECMIS_SAKLA * 86400,))
+    db.execute("DELETE FROM satici WHERE son < ?", (time.time() - GECMIS_GUN * 86400,))
     db.commit()
     kampanya, toplanan, hatali = bekleyenleri_gonder(db, time.time(), tekler, tek_gonder, gonder_ve_kaydet)
     gonderilemeyen += hatali
