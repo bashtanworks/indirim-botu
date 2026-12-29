@@ -166,7 +166,11 @@ ZAM_OLAGAN_GUN = 7       # ucuzken izlemeye aldığımız ürünün zamlı fiyat
 OYNAK_DEGISIM = 3        # son GECMIS_GUN günde fiyatı en az bu kadar kez değişen ürün "fiyatı oynak" sayılır
 SAATLIK_SABIT = 1        # saatlik liste, gönderildiği günün sonuna kadar üstte sabit kalır;
 UZUN_SAATLER = {8: "🌅", 16: "☀️"}  # bu saatlerde son 8 saatin listesi de gider, ertesi gün aynı saate kadar sabit kalır
-UZUN_GECIKME = 3         # 8 saatlik liste en çok bu kadar saat gecikmeyle gönderilir, daha geçse atlanır
+HAFTA_SAATI = 20         # pazar günü bu saatte haftanın hâlâ geçerli en yüksek indirimleri gider
+LISTE_SINIRI = 10        # bir turda en çok bu kadar sabit liste güncellenir, kalanı sonraki tura kalır
+LISTE_NOTU = "Paylaşıldıkları andaki fiyatlardır, bitenler ⛔ ile işaretlenir."
+BUTCELER = (250, 500, 1000)  # bu kadar TL'nin altındaki ürüne #500tlaltı gibi etiket eklenir
+UZUN_GECIKME = 3         # 8 saatlik ve haftalık liste en çok bu kadar saat gecikmeyle gönderilir, daha geçse atlanır
 GECE_SAATI = 22          # bu saatten sonra gidenler gece görülmeyebileceği için ertesi günün sonuna kadar
 GUNLUK_SABIT = 3         # günlük liste bu kadar gün sabit kalır
 TAKIP_SABIT = 3          # takip edilen ürünün haberi, ürün stoktaysa sabitlenir; en çok bu kadar gün ya da tükenene kadar kalır
@@ -845,6 +849,9 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS satici (sku TEXT, satici INTEGER, fiyat REAL, son REAL,"
                " PRIMARY KEY (sku, satici, fiyat)) WITHOUT ROWID")
     db.execute("CREATE TABLE IF NOT EXISTS uzun (bitis REAL PRIMARY KEY)")  # son 8 saatlik listenin bitiş saati
+    db.execute("CREATE TABLE IF NOT EXISTS hafta (bitis REAL PRIMARY KEY)")  # son haftalık listenin bitiş saati
+    # Üstte sabit duran listelerin ürünleri; biten indirimleri işaretlemek için
+    db.execute("CREATE TABLE IF NOT EXISTS listeler (no INTEGER PRIMARY KEY, tur TEXT, bas REAL, son REAL, urunler TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS sabitler (no INTEGER PRIMARY KEY, bitis REAL)")  # botun sabitlediği listeler
     db.execute("CREATE TABLE IF NOT EXISTS bildirim (no INTEGER PRIMARY KEY, baslik TEXT, zaman REAL)")  # silinecek "pinned" satırları
     db.execute("CREATE TABLE IF NOT EXISTS sayac (gun TEXT PRIMARY KEY, adet INTEGER)")  # o gün paylaşılan son ürünün numarası
@@ -888,6 +895,16 @@ def gecmis_etiketi(db, sku, fiyat, simdi):
         return f"📊 {sure(gun) if gun else 'Kısa süre'} önce daha ucuzdu: {tl(ucuz[2])}"
     gun = min(GECMIS_YAZI, int((simdi - min((s[0] for s in satirlar), default=simdi)) // 86400))
     return f"📊 Son {sure(gun)}{'da' if gun >= 30 else 'de'} gördüğümüz en düşük fiyat" if gun >= GECMIS_EN_AZ else None
+
+
+def yine_dustu(db, urun, simdi):
+    """Hâlâ süren indirimini daha önce daha pahalıya paylaştıysak o mesaj: {"no", "fiyat", "once"}; yoksa None."""
+    satir = db.execute("SELECT u.no, u.yeni, g.zaman FROM gonderi_urun u JOIN gonderi g ON g.no = u.no"
+                       " WHERE u.sku=? AND u.bitti=0 AND u.yeni > ? ORDER BY u.no DESC LIMIT 1", (urun["sku"], urun["fiyat"])).fetchone()
+    if not satir:
+        return None
+    saat = int((simdi - satir[2]) // 3600)
+    return {"no": satir[0], "fiyat": satir[1], "once": f"{saat // 24} gün önce" if saat >= 24 else f"{saat} saat önce" if saat else "az önce"}
 
 
 def fiyati_oynak(db, sku, simdi):
@@ -1184,7 +1201,7 @@ def gonderiyi_kaydet(db, no, liste, simdi):
         db.execute("DELETE FROM gonderi_urun WHERE sku=? AND bitti=1", (urun["sku"],))
         db.execute("INSERT OR REPLACE INTO gonderi_urun VALUES (?,?,?,?,?,0)",
                    (no, urun["sku"], eski, urun["fiyat"], urun["fiyat"]))
-    alanlar = ("ad", "url", "fiyat", "aciklama", "etiket", "sira", "oynak", "yeni_satici")
+    alanlar = ("sku", "ad", "url", "fiyat", "aciklama", "etiket", "sira", "oynak", "yeni_satici", "yine")
     db.execute("INSERT OR REPLACE INTO gonderi VALUES (?,?,0,?)", (no, simdi, json.dumps(
         [({k: urun[k] for k in alanlar if k in urun}, eski, oran) for urun, eski, oran in liste], ensure_ascii=False)))
 
@@ -1303,12 +1320,12 @@ def takip_metni(urun, geldi, eski):
 def mesaj_urunleri(govde):
     """Kanal sayfasındaki bir mesajın ürünleri. Bilgisayardan giden mesajlar da kanalda olduğu için veritabanına değil buraya bakılır."""
     metin = duz_yazi(govde)
-    if re.search("#(günlük|8?saatlik)liste", metin):
+    if re.search("#(günlük|haftalık|8?saatlik)liste", metin):
         return []
     siralar = mesaj_siralari(metin)
     metin = re.sub(rf"^({RAKAM}|[–\s])+", "", metin)
     bitti, urunler = metin.startswith("⛔"), []
-    baglantilar = re.findall(r'(?s)<a href="(https://[^"]+)"[^>]*>(.*?)</a>(.*?)(?=<a href="https://|$)', govde)
+    baglantilar = re.findall(r'(?s)<a href="(https://(?!t\.me/)[^"]+)"[^>]*>(.*?)</a>(.*?)(?=<a href="https://(?!t\.me/)|$)', govde)
     # Kategori satırı tek ürünlü mesajda başlığın altında, toplu mesajda o kategorinin ürünlerinin üstündedir; eski mesajda etiketten bulunur.
     ilk_ek = duz_yazi(govde[:govde.find('<a href="https://')])
     kategori = (re.findall(KATEGORI_SATIRI, ilk_ek) or ["#"])[-1]
@@ -1431,7 +1448,131 @@ def ozet_metni(gun, urunler):
     return (f"🌙 <b>Günün listesi</b> · {gun.day} {AYLAR[gun.month - 1]}\n\n"
             + bolum("🔥 <b>En yüksek indirimli", lambda u: (u["oran"], u["fiyat"])) + "\n"
             + bolum("💎 <b>Fiyatı en yüksek", lambda u: (u["fiyat"], u["oran"]))
-            + "\n#günlükliste\n\n<i>Paylaşıldıkları andaki fiyatlardır, değişmiş olabilir.</i>")
+            + f"\n#günlükliste\n\n<i>{LISTE_NOTU}</i>")
+
+
+def haftalik_metni(son, urunler):
+    bas = son - timedelta(days=6)
+    return (f"🏆 <b>Haftanın en iyileri</b> · {bas.day}{'' if bas.month == son.month else ' ' + AYLAR[bas.month - 1]}–{son.day} {AYLAR[son.month - 1]}\n\n"
+            f"🔥 <b>Hâlâ geçerli en yüksek {len(urunler)} indirim</b>\n" + liste_satirlari(urunler)
+            + "\n#haftalıkliste\n\n<i>Liste hazırlanırken geçerli fiyatlardır, bitenler ⛔ ile işaretlenir.</i>")
+
+
+def liste_metni(tur, bas, son, urunler):
+    if tur == "gün":
+        return ozet_metni(bas.date(), urunler)
+    if tur == "hafta":
+        return haftalik_metni(son, urunler)
+    if tur == "uzun":
+        return saatlik_metni(bas, son, urunler, f"{UZUN_SAATLER[son.hour]} <b>8 saatlik liste</b>", "#8saatlikliste")
+    return saatlik_metni(bas, son, urunler)
+
+
+def listeyi_gonder(db, gonder, tur, bas, son, urunler):
+    no = gonder(liste_metni(tur, bas, son, urunler))
+    if not no:
+        return
+    try:
+        db.execute("INSERT OR REPLACE INTO listeler VALUES (?,?,?,?,?)",
+                   (no, tur, bas.timestamp(), son.timestamp(), json.dumps(urunler, ensure_ascii=False)))
+        db.commit()
+    except Exception as hata:  # liste gitti; hata yukarı çıkarsa aynı liste yeniden gönderilir
+        yaz(f"Liste izlenemeyecek: {hata}")
+
+
+def izlenenler(db):
+    """Paylaşılan ürünler eskiden yeniye: (mesaj no, zaman, mesajdaki ürünler, ürün, eski fiyat, (son fiyat, bitti mi, son görülme))."""
+    kimlikler = dict(db.execute("SELECT url, sku FROM urun WHERE sku IN (SELECT sku FROM gonderi_urun)"))  # adres her mağazada kimliği vermez
+    durumlar = {(no, sku): durum for no, sku, *durum in db.execute(
+        "SELECT g.no, g.sku, g.son, g.bitti, u.son_gorulme FROM gonderi_urun g LEFT JOIN urun u ON u.sku = g.sku")}
+    for no, zaman, liste in db.execute("SELECT no, zaman, liste FROM gonderi ORDER BY no").fetchall():
+        liste = json.loads(liste)
+        for urun, eski, _ in liste:
+            durum = durumlar.get((no, urun.get("sku") or kimlikler.get(urun["url"])))
+            if durum:
+                yield no, zaman, liste, urun, eski, durum
+
+
+def listede_bitti(fiyatlar, u):
+    """Listedeki ürünün indirimi bitti mi? fiyatlar: {adres: son görülen fiyat}; bilinmiyorsa eski durumu kalır."""
+    son = fiyatlar.get(u["url"])
+    if not son or not u["eski"]:
+        return u["bitti"]
+    return u["eski"] - son < (u["eski"] - u["fiyat"]) * (BITIS_DONUS if u["bitti"] else BITIS_PAYI)
+
+
+def listeleri_guncelle(db, duzenle):
+    """Üstte sabit duran listelerde biten indirimleri ⛔ ile işaretler, geri gelenin işaretini kaldırır."""
+    db.execute("DELETE FROM listeler WHERE no NOT IN (SELECT no FROM sabitler)")
+    db.commit()
+    sayi, fiyatlar = 0, {urun["url"]: durum[0] for _, _, _, urun, _, durum in izlenenler(db)}
+    for no, tur, bas, son, urunler in db.execute("SELECT * FROM listeler ORDER BY no DESC").fetchall():
+        if sayi >= LISTE_SINIRI:
+            break
+        try:
+            urunler, aralik = json.loads(urunler), (datetime.fromtimestamp(bas), datetime.fromtimestamp(son))
+            eski = liste_metni(tur, *aralik, urunler)
+            for u in urunler:
+                u["bitti"] = listede_bitti(fiyatlar, u)
+            yeni = liste_metni(tur, *aralik, urunler)
+            if yeni == eski:
+                continue
+            duzenle(no, yeni)
+            sayi += 1
+            db.execute("UPDATE listeler SET urunler=? WHERE no=?", (json.dumps(urunler, ensure_ascii=False), no))
+        except Exception as hata:
+            yaz(f"Liste {no} güncellenemedi ({hata})")
+            if getattr(hata, "kod", 0) != 400:
+                break  # geçici sorun, sonraki turda yeniden denenir
+            db.execute("DELETE FROM listeler WHERE no=?", (no,))  # liste silinmiş
+        db.commit()
+    if sayi:
+        yaz(f"{sayi} listede biten indirimler işaretlendi")
+
+
+def hafta_sonu(simdi):
+    """En son geçen pazar 20:00."""
+    gun = datetime(simdi.year, simdi.month, simdi.day) - timedelta(days=(simdi.weekday() + 1) % 7) + timedelta(hours=HAFTA_SAATI)
+    return gun if gun <= simdi else gun - timedelta(days=7)
+
+
+def gecerli_indirimler(db, bas, simdi):
+    """bas'tan beri paylaşılıp hâlâ süren indirimler, bugünkü fiyatlarıyla en yüksekten başlayarak."""
+    sonuc = {}
+    for no, zaman, liste, urun, eski, (fiyat, bitti, gorulme) in izlenenler(db):
+        sonuc.pop(urun["url"], None)  # yeniden paylaşılan ürünün yalnızca son mesajına bakılır
+        if zaman < bas or bitti or (gorulme or 0) < simdi - 86400 or fiyat >= eski or urun.get("yeni_satici"):
+            continue
+        ad = re.sub(r"\s*\([^()]*\)$", "", urun["ad"]) or urun["ad"]
+        ilk, siralar = liste[0][0].get("sira"), list(tekil_urunler(liste))
+        sonuc[urun["url"]] = {"ad": urun["ad"], "url": urun["url"], "eski": eski, "fiyat": fiyat, "oran": int((eski - fiyat) / eski * 100), "bitti": False,
+                              "sira": ilk + siralar.index((ad, eski, urun["fiyat"])) if ilk else None, "mesaj": no,
+                              "kategori": kategori_satiri(urun.get("etiket", []))}
+    tekil = {}
+    for u in sorted(sonuc.values(), key=lambda u: (u["oran"], u["fiyat"]), reverse=True):
+        tekil.setdefault((urun_markasi(u), urlsplit(u["url"]).netloc, u["fiyat"], u["oran"]), u)
+    return list(tekil.values())
+
+
+def haftalik_liste(db, gonder):
+    """Pazar 20:00'de bir kez, haftanın hâlâ geçerli en yüksek indirimlerini gönderir. Gönderilemezse sonraki turda yeniden denenir."""
+    simdi = datetime.now()
+    son = hafta_sonu(simdi)
+    onceki, = db.execute("SELECT MAX(bitis) FROM hafta").fetchone()
+    if (onceki and onceki >= son.timestamp()) or simdi - son > timedelta(hours=UZUN_GECIKME):
+        return
+    bas = son - timedelta(days=7)
+    try:
+        urunler = gecerli_indirimler(db, bas.timestamp(), simdi.timestamp())
+        if urunler:
+            listeyi_gonder(db, gonder, "hafta", bas, son, urunler[:OZET_ADET])
+    except Exception as hata:
+        uyar(f"Haftalık liste gönderilemedi, sonraki turda yeniden denenecek ({hata})")
+        return
+    yaz(f"Haftalık liste: {len(urunler)} üründen seçildi")
+    db.execute("DELETE FROM hafta")
+    db.execute("INSERT INTO hafta VALUES (?)", (son.timestamp(),))
+    db.commit()
 
 
 def gunluk_ozet(db, gonder):
@@ -1444,7 +1585,8 @@ def gunluk_ozet(db, gonder):
         try:
             urunler = kanal_gunu(dun)
             if urunler:
-                gonder(ozet_metni(dun, urunler))
+                bas = datetime(dun.year, dun.month, dun.day)
+                listeyi_gonder(db, gonder, "gün", bas, bas + timedelta(days=1), urunler)
             yaz(f"Günlük liste: {dun:%d.%m}, {len(urunler)} üründen seçildi")
         except Exception as hata:
             uyar(f"Günlük liste gönderilemedi, sonraki turda yeniden denenecek ({hata})")
@@ -1458,7 +1600,7 @@ def saatlik_metni(bas, son, urunler, baslik="🕐 <b>Saatlik liste</b>", etiket=
     return (f"{baslik} · {bas:%H:%M}–{son:%H:%M}\n\n"
             f"🔥 <b>En yüksek indirimli {len(secilen)} ürün</b>"
             + (f" (toplam {len(urunler)})" if len(urunler) > len(secilen) else "") + "\n" + liste_satirlari(secilen)
-            + f"\n{etiket}\n\n<i>Paylaşıldıkları andaki fiyatlardır, değişmiş olabilir.</i>")
+            + f"\n{etiket}\n\n<i>{LISTE_NOTU}</i>")
 
 
 def saatlik_liste(db, gonder):
@@ -1473,7 +1615,7 @@ def saatlik_liste(db, gonder):
         if len(urunler) < SAATLIK_EN_AZ:
             yaz(f"Saatlik liste: {bas:%H:%M} sonrasında {len(urunler)} ürün var, sonraki saate kaldı")
             return
-        gonder(saatlik_metni(bas, son, urunler))
+        listeyi_gonder(db, gonder, "saat", bas, son, urunler)
     except Exception as hata:
         uyar(f"Saatlik liste gönderilemedi, sonraki turda yeniden denenecek ({hata})")
         return
@@ -1500,7 +1642,7 @@ def uzun_liste(db, gonder):
     try:
         urunler = [u for u in kanal_urunleri(bas, son) if not u["bitti"]]
         if urunler:
-            gonder(saatlik_metni(bas, son, urunler, f"{UZUN_SAATLER[son.hour]} <b>8 saatlik liste</b>", "#8saatlikliste"))
+            listeyi_gonder(db, gonder, "uzun", bas, son, urunler)
     except Exception as hata:
         uyar(f"8 saatlik liste gönderilemedi, sonraki turda yeniden denenecek ({hata})")
         return
@@ -1515,7 +1657,7 @@ def sabit_bitisi(tur):
     simdi = datetime.now()
     if tur == "uzun":
         return (uzun_sonu(simdi) + timedelta(days=1)).timestamp()
-    gun = {"gün": GUNLUK_SABIT, "takip": TAKIP_SABIT}.get(tur, SAATLIK_SABIT + (simdi.hour >= GECE_SAATI))
+    gun = {"gün": GUNLUK_SABIT, "hafta": GUNLUK_SABIT, "takip": TAKIP_SABIT}.get(tur, SAATLIK_SABIT + (simdi.hour >= GECE_SAATI))
     return (datetime(simdi.year, simdi.month, simdi.day) + timedelta(days=gun)).timestamp()
 
 
@@ -1601,6 +1743,17 @@ def alev(oran):
     return "🔥" * kademe(ALEVLER, oran) or "📉"
 
 
+def arama_etiketleri(urun):
+    """Dokununca süzen etiketler: stoktaki bedenler (#bedenM, #numara42) ve bütçe (#500tlaltı)."""
+    sonuc = []
+    for e in urun.get("etiket", []):
+        es = re.match(r"📏 (Beden|Numara): (?:sadece )?(.+)", e)
+        for b in es[2].split(", ") if es else ():
+            b = {"XXL": "2XL", "XXXL": "3XL"}.get(b.upper(), b)
+            sonuc.append(f"#{es[1].lower()}" + re.sub(r"\W+", "_", b).strip("_"))
+    return list(dict.fromkeys(sonuc)) + [f"#{b}tlaltı" for b in BUTCELER if urun["fiyat"] < b]
+
+
 def etiket_yazisi(etiket):
     son = re.search(r"(?i)^⏳ .*\bson (\d+) ürün$", etiket)
     return html.escape("🚨" + etiket[1:] if son and int(son[1]) <= SON_URUN else etiket)
@@ -1609,6 +1762,9 @@ def etiket_yazisi(etiket):
 def mesaj_metni(urun, eski, oran):
     etiketler = urun.get("etiket", [])
     ust, alt = etiket_satirlari(etiketler)
+    ara, yine = " ".join(arama_etiketleri(urun)), urun.get("yine")
+    if ara:
+        alt = f"{alt.rstrip()} {ara}\n" if alt else f"\n{ara}\n"
     fark = tl(round(eski - urun["fiyat"]))
     baslik, kazanc = ((f"🔄 <b>{YENI_SATICI}</b>", f"Önceki satıcıya göre {fark} daha ucuz") if urun.get("yeni_satici") else
                       (f"{alev(oran)} <b>%{int(oran)} indirim</b>", f"{'💰' * kademe(KAZANC, eski - urun['fiyat'])} {fark} daha ucuz"))
@@ -1617,6 +1773,7 @@ def mesaj_metni(urun, eski, oran):
         f"{ust}\n<a href=\"{html.escape(urun['url'])}\">{html.escape(urun['ad'])}</a>\n\n"
         f"<s>{tl(eski)}</s> → <b>{tl(urun['fiyat'])}</b>\n"
         f"{kazanc}\n"
+        + (f"⬇️ Yine düştü: <a href=\"{KANAL_MESAJI}{yine['no']}\">{yine['once']}</a> {tl(yine['fiyat'])}'ydi\n" if yine else "")
         + (f"🏷 {html.escape(urun['aciklama'])}\n" if urun.get("aciklama") else "")
         + "".join(f"{etiket_yazisi(e)}\n" for e in etiketler if e[0] != "#")
         + alt +
@@ -1878,6 +2035,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
         satis_bilgisi_ekle(a[0])
         if fiyati_oynak(db, a[0]["sku"], time.time()):
             a[0]["oynak"] = True
+        a[0]["yine"] = yine_dustu(db, a[0], time.time())
         son_istek[urlsplit(a[0]["url"]).netloc] = time.time()
         gonder_ve_kaydet(*a)
         gonderilen += 1
@@ -2036,10 +2194,12 @@ def main():
 
     def gonder(*a): return mesaj_gonder(ayar, *a)
     def duzenle(*a): mesaj_duzenle(ayar, *a)
+    def liste_duzenle(no, metin): telegrama_gonder(ayar, metin, None, no)
     def ozet():
         saatlik_liste(db, lambda metin: sabit_gonder(ayar, db, "saat", metin))
         uzun_liste(db, lambda metin: sabit_gonder(ayar, db, "uzun", metin))
         gunluk_ozet(db, lambda metin: sabit_gonder(ayar, db, "gün", metin))
+        haftalik_liste(db, lambda metin: sabit_gonder(ayar, db, "hafta", metin))
         sabitleri_kaldir(ayar, db)
         bildirimleri_sil(ayar, db)
     def takip_gonder(*a):  # stokta olmayan ürünün indirim haberi sabitlenmez
@@ -2055,6 +2215,7 @@ def main():
             ozet()
             takip()
             tur(db, kategoriler, gonder, duzenle)
+            listeleri_guncelle(db, liste_duzenle)
             sonraki = max(time.time(), basla + ayar["aralik"])
             if sonraki >= bitis:
                 return
@@ -2066,6 +2227,7 @@ def main():
         denenen, okunan, gonderilemeyen = tur(db, kategoriler, gonder, duzenle)
         gonderilemeyen += takip_hatasi
         ozet()  # tur sürerken gün bittiyse sonraki tur beklenmez
+        listeleri_guncelle(db, liste_duzenle)
         if denenen and not okunan:
             sys.exit("Hiç ürün okunamadı.")
         if gonderilemeyen:
