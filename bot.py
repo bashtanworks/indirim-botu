@@ -159,7 +159,8 @@ GITHUB_OKUYAMAZ = {"www.mediamarkt.com.tr", "www.vatanbilgisayar.com", "www.n11.
                    "www.korayspor.com", "www.mavi.com", "www.ltbjeans.com"}  # son ikisi yurt dışından geleni yabancı sitesine yollar
 MESAJ_ARASI = 3.5        # Telegram kanal sınırına takılmamak için
 ZAM_BEKLEME = 24 * 3600  # yükselen fiyat ancak bu kadar sürerse yeni referans olur
-GECMIS_GUN = 30          # mesajda bu kadar günlük fiyat geçmişine bakılır
+GECMIS_GUN = 30          # sahte indirim ve oynak fiyat için bu kadar günlük fiyat geçmişine bakılır
+GECMIS_YAZI = 180        # mesajdaki 📊 satırı en çok bu kadar gün geriye bakar
 GECMIS_EN_AZ = 3         # ürün bundan az gündür izleniyorsa geçmiş yazılmaz
 ZAM_OLAGAN_GUN = 7       # ucuzken izlemeye aldığımız ürünün zamlı fiyatı bu kadar gün sürmeden olağan sayılmaz
 OYNAK_DEGISIM = 3        # son GECMIS_GUN günde fiyatı en az bu kadar kez değişen ürün "fiyatı oynak" sayılır
@@ -169,7 +170,7 @@ UZUN_GECIKME = 3         # 8 saatlik liste en çok bu kadar saat gecikmeyle gön
 GECE_SAATI = 22          # bu saatten sonra gidenler gece görülmeyebileceği için ertesi günün sonuna kadar
 GUNLUK_SABIT = 3         # günlük liste bu kadar gün sabit kalır
 TAKIP_SABIT = 3          # takip edilen ürünün haberi, ürün stoktaysa sabitlenir; en çok bu kadar gün ya da tükenene kadar kalır
-GECMIS_SAKLA = 60        # bu kadar gündür görülmeyen fiyatlar silinir
+GECMIS_SAKLA = 190        # bu kadar gündür görülmeyen fiyatlar silinir
 BITIS_GUN = 14           # gönderilen mesaj bu kadar gün izlenir; fiyat geri çıkarsa "İndirim bitti" diye düzenlenir
 BITIS_PAYI = 0.5         # düşüşün bundan azı kaldıysa indirim bitmiş sayılır
 BITIS_DONUS = 0.9        # en az bu kadarı geri geldiyse mesaj eski haline döner (sınırda gidip gelmesin)
@@ -877,15 +878,16 @@ def gecmise_yaz(db, sku, fiyat, simdi):
 
 
 def gecmis_etiketi(db, sku, fiyat, simdi):
-    """"📊 Son 12 günde gördüğümüz en düşük fiyat" ya da "📊 9 gün önce daha ucuzdu: 1.450 TL"; bilgi azsa None."""
+    """"📊 Son 12 günde gördüğümüz en düşük fiyat" ya da "📊 9 gün önce daha ucuzdu: 1.450 TL"; bilgi azsa None. 30 günden sonrası ayla yazılır."""
+    def sure(gun): return f"{gun // 30} ay" if gun >= 30 else f"{gun} gün"
     satirlar = db.execute("SELECT ilk, son, fiyat FROM gecmis WHERE sku=? AND son>=?",
-                          (sku, simdi - GECMIS_GUN * 86400)).fetchall()
+                          (sku, simdi - GECMIS_YAZI * 86400)).fetchall()
     ucuz = min((s for s in satirlar if s[2] < fiyat), key=lambda s: (s[2], -s[1]), default=None)
     if ucuz:
         gun = int((simdi - ucuz[1]) // 86400)
-        return f"📊 {f'{gun} gün' if gun else 'Kısa süre'} önce daha ucuzdu: {tl(ucuz[2])}"
-    gun = min(GECMIS_GUN, int((simdi - min((s[0] for s in satirlar), default=simdi)) // 86400))
-    return f"📊 Son {gun} günde gördüğümüz en düşük fiyat" if gun >= GECMIS_EN_AZ else None
+        return f"📊 {sure(gun) if gun else 'Kısa süre'} önce daha ucuzdu: {tl(ucuz[2])}"
+    gun = min(GECMIS_YAZI, int((simdi - min((s[0] for s in satirlar), default=simdi)) // 86400))
+    return f"📊 Son {sure(gun)}{'da' if gun >= 30 else 'de'} gördüğümüz en düşük fiyat" if gun >= GECMIS_EN_AZ else None
 
 
 def fiyati_oynak(db, sku, simdi):
@@ -898,7 +900,8 @@ def gecmisi_ekle(db, sku, urun, simdi):
     yeni = gecmis_etiketi(db, sku, urun["fiyat"], simdi)
     etiketler = urun.get("etiket", [])
     sitenin = max((int(re.search(r"\d+", e).group(0)) for e in etiketler if e.startswith("🔻")), default=0)
-    if yeni and not (yeni.startswith("📊 Son ") and int(re.search(r"\d+", yeni).group(0)) <= sitenin):
+    bizim = re.match(r"📊 Son (\d+) (ay)?", yeni or "")
+    if yeni and not (bizim and int(bizim[1]) * (30 if bizim[2] else 1) <= sitenin):
         urun["etiket"] = [yeni] + [e for e in etiketler if not e.startswith("🔻")]
 
 

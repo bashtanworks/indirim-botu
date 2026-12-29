@@ -707,7 +707,11 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM gecmis").fetchone()[0], 3)  # fiyat değişmedikçe satır eklenmez
         self.assertEqual(de(11, 1500), "📊 10 gün önce daha ucuzdu: 1.450 TL")
         self.assertEqual(de(11, 1450), "📊 Son 11 günde gördüğümüz en düşük fiyat")
-        self.assertEqual(de(32, 1500), "📊 Son 30 günde gördüğümüz en düşük fiyat")  # 30 günden eskisi sayılmaz
+        for gun, yazi in ((29, "28 gün"), (30, "29 gün"), (31, "1 ay"), (61, "2 ay"), (150, "4 ay"), (181, "6 ay")):
+            self.assertEqual(de(gun, 1500), f"📊 {yazi} önce daha ucuzdu: 1.450 TL")
+        for gun, yazi in ((29, "29 günde"), (30, "1 ayda"), (59, "1 ayda"), (60, "2 ayda"), (150, "5 ayda"), (180, "6 ayda")):
+            self.assertEqual(de(gun, 1400), f"📊 Son {yazi} gördüğümüz en düşük fiyat")
+        self.assertEqual(de(182, 1500), "📊 Son 6 ayda gördüğümüz en düşük fiyat")  # 6 aydan eskisi sayılmaz
         self.db.execute("DELETE FROM gecmis"); gor(0, 1000); gor(2, 900)
         self.assertIsNone(de(2, 900))  # yeni izlenen ürün için "en düşük" denmez
         self.assertEqual(de(2, 950), "📊 Kısa süre önce daha ucuzdu: 900 TL")
@@ -723,6 +727,8 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(etiket(14, (5, 200), (10, 100)), ["🔻 Son 14 günün en düşük fiyatı", "⭐ 4,5"])
         self.assertEqual(etiket(3, (5, 200), (10, 100)), ["📊 Son 5 günde gördüğümüz en düşük fiyat", "⭐ 4,5"])
         self.assertEqual(etiket(14, (5, 90), (10, 100)), ["📊 5 gün önce daha ucuzdu: 90 TL", "⭐ 4,5"])
+        self.assertEqual(etiket(90, (-140, 200), (10, 100)), ["📊 Son 5 ayda gördüğümüz en düşük fiyat", "⭐ 4,5"])   # 5 ay, 90 günden uzundur
+        self.assertEqual(etiket(90, (-50, 200), (10, 100)), ["🔻 Son 90 günün en düşük fiyatı", "⭐ 4,5"])
 
     def test_gecmis_mesajda(self):
         """Tur sırasında yazılır, mesajda görünür, sitenin kendi "en düşük" yazısının yerini alır; eski kayıtlar silinir."""
