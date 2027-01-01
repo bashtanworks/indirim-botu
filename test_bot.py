@@ -1434,6 +1434,21 @@ class FiyatTesti(unittest.TestCase):
         def don(): self.giden.clear(); bot.tur(self.db, [(giyim, 10, 0, 0)], lambda *a: self.giden.append(a)); return [a[0]["url"][-1] for a in self.giden]
         don(); fiyat.update(a=81.0, b=79.0); self.assertEqual(don(), ["b"]); fiyat["a"] = 78.0; self.assertEqual(don(), ["a"])   # küçük düşüşler birikince yine yazılır
 
+    def test_cocuk_ve_kadin_urunleri(self):
+        G, A = "#erkekgiyim #mont", "#ayakkabı #sneaker"
+        def d(ad, *e): return bot.erkek_degil({"ad": ad}, list(e))
+        for ad, e in (("Koton Erkek Çocuk Sweat", G), ("KOTON ERKEK ÇOCUK MONT", G), ("Kız Çocuk Bot", A), ("Bebek Patik", A), ("Kazak 7-8 Yaş", G), ("Puma Bella KADIN Bej Sneaker", A)):
+            self.assertTrue(d(ad, e), ad)
+        for ad, e in (("Oksit Unisex Kadın Erkek Bot", A), ("Unisex Kadın Bot", A), ("Bebek Mavisi Gömlek", G), ("Koton Mont", G), ("Kadın Tıraş Makinesi", "#evaletleri #tıraş"), ("Çocuk Tableti", "#elektronik #tablet")):
+            self.assertFalse(d(ad, e), ad)
+        self.assertEqual([d("Mont", "📏 Beden: " + b, G) for b in ("sadece 5-6 Yaş", "7-8 Yaş, 9-10 Yaş", "S, M", "S, 13-14 Yaş")], [True, True, False, False])
+        fiyat = {"a": ("Koton Erkek Çocuk Kazak", 100.0), "b": ("Koton Mont", 100.0), "c": ("Koton Kaban", 100.0)}
+        def bilgi(u): u["etiket"] = ["📏 Beden: " + ("sadece 5-6 Yaş" if u["url"][-1] == "b" else "M")] + u["etiket"]
+        for ad, y in (("kategoriyi_cek", lambda url: {k: {"ad": a, "url": f"https://www.koton.com/{k}", "fiyat": f} for k, (a, f) in fiyat.items()}), ("satis_bilgisi_ekle", bilgi)):
+            self.addCleanup(setattr, bot, ad, getattr(bot, ad)); setattr(bot, ad, y)
+        def don(): self.giden.clear(); bot.tur(self.db, [("https://www.koton.com/erkek-mont/", 10, 0, 0)], lambda *a: self.giden.append(a)); return [a[0]["url"][-1] for a in self.giden]
+        don(); fiyat.update({k: (a, 50.0) for k, (a, f) in fiyat.items()}); self.assertEqual(don(), ["c"]); self.assertEqual(don(), [])
+
     def test_sessiz(self):
         """Küçük indirim ve satıcı değişimi sessiz, büyük indirim ve toplu mesajda en az biri büyükse sesli gider."""
         gonderilen = []

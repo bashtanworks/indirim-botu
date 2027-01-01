@@ -1092,6 +1092,19 @@ def konu_etiketi(adres, urun):
     return " ".join(f"#{k}" for k in konu.split())
 
 
+def erkek_degil(urun, etiketler):
+    """Erkek giyim ve ayakkabı sayfalarına karışan çocuk ve kadın ürünleri. etiketler: konu ve varsa beden etiketi."""
+    if not {"#erkekgiyim", "#ayakkabı"} & set(" ".join(etiketler).split()):
+        return False
+    ad = f"-{adres_yazisi(urun['ad'])}-"
+    if re.search(r"-(cocuk|cocugu|bebek(?!-(mavi|pembe)))-|-\d+-\d+-yas-", ad) and "-yetiskin-" not in ad:
+        return True
+    if re.search(r"-(kadin|bayan)-", ad) and not re.search(r"-(erkek|unisex)-", ad):
+        return True
+    beden = next((e for e in etiketler if e.startswith("📏")), "")
+    return bool(beden) and all("yaş" in b.lower() for b in beden.split(":", 1)[-1].split(","))
+
+
 def en_az_oran(url, urun, en_az_indirim, varsayilan=KAMPANYA_ESIGI):
     """Ürünün indirim sınırı: giyimde GIYIM_INDIRIM, kategorisine özel sınır yazılmışsa ya da başka üründe kategorininki."""
     if en_az_indirim == varsayilan and "#erkekgiyim" in konu_etiketi(sayfa_adresi(url, 1), urun).split():
@@ -2013,6 +2026,14 @@ def tur(db, kategoriler, gonder, duzenle=None):
             elenen += 1
         return neden
 
+    def erkek_urunu_degil(u, etiketler):
+        nonlocal elenen
+        if not erkek_degil(u, etiketler):
+            return False
+        yaz(f"Elendi (çocuk ya da kadın ürünü): {u['ad'][:60]}")
+        elenen += 1
+        return True
+
     def tek_gonder(*a):
         nonlocal gonderilen
         if elenir(*a[:2]):
@@ -2020,6 +2041,8 @@ def tur(db, kategoriler, gonder, duzenle=None):
         if gonderilen >= TUR_MESAJ_SINIRI:
             raise MesajSiniri
         satis_bilgisi_ekle(a[0])
+        if erkek_urunu_degil(a[0], a[0].get("etiket", [])):  # yaş bedeni ancak ürün sayfasında görülür
+            return
         if fiyati_oynak(db, a[0]["sku"], time.time()):
             a[0]["oynak"] = True
         a[0]["yine"] = yine_dustu(db, a[0], time.time())
@@ -2068,7 +2091,8 @@ def tur(db, kategoriler, gonder, duzenle=None):
         toplanir = en_az_indirim >= KAMPANYA_ESIGI
         if toplanir:
             marka_sayisi.update(marka(u) for s, u in urunler.items()
-                                if s not in gorulen and indirimli(db, s, u, en_az_oran(url, u, en_az_indirim), en_az_fiyat))
+                                if s not in gorulen and indirimli(db, s, u, en_az_oran(url, u, en_az_indirim), en_az_fiyat)
+                                and not erkek_degil(u, [konu_etiketi(sayfa_adresi(url, 1), u)]))
             toplu |= {m for m, n in marka_sayisi.items() if n > KAMPANYA_SINIRI}
         for sku, urun in urunler.items():
             if sku in gorulen:
@@ -2079,13 +2103,14 @@ def tur(db, kategoriler, gonder, duzenle=None):
                 bekleyeni_guncelle(db, sku, urun["fiyat"])
 
             def isle(u, eski, oran):
-                if elenir(u):
+                konu = konu_etiketi(sayfa_adresi(url, 1), u)
+                if erkek_urunu_degil(u, [konu]) or elenir(u):
                     return
                 u["sku"] = sku
                 if satici_degisti(db, sku, u, eski, sinir):
                     u["yeni_satici"] = True
                 gecmisi_ekle(db, sku, u, time.time())
-                u["etiket"] = u.get("etiket", []) + [konu_etiketi(sayfa_adresi(url, 1), u)]
+                u["etiket"] = u.get("etiket", []) + [konu]
                 if u.get("yeni_satici"):
                     tek_gonder(u, eski, oran)  # kampanya değil, toplu mesaja katılmaz
                 elif toplanir and marka(u) in toplu:
@@ -2115,7 +2140,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
         + (f", {kampanya} toplu mesajda {toplanan} indirim" if kampanya else "")
         + (f", {ertelenen} indirim sonraki tura kaldı" if ertelenen else "")
         + (f", {sahte} sahte indirim elendi" if sahte else "")
-        + (f", {elenen} ürün puanı düşük ya da tekrar olduğu için elendi" if elenen else "")
+        + (f", {elenen} ürün puanı düşük, tekrar ya da erkek ürünü olmadığı için elendi" if elenen else "")
         + (f", {biten} eski mesajın durumu güncellendi" if biten else ""))
     return denenen, len(gorulen), gonderilemeyen
 
