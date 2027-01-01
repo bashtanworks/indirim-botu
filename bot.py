@@ -65,7 +65,9 @@ KAMPANYA_LISTE = 10      # toplu mesajda ürün bundan çoksa her kategori dokun
 MESAJ_BOYU = 4000        # Telegram'ın sınırı 4096 karakter ve 100 biçim (bağlantı, kalın yazı…);
 MESAJ_BICIMI = 90        # sığmayan ürünler ikinci bir toplu mesajla gider
 KAMPANYA_ARA = 3600      # aynı markanın iki toplu mesajı arasındaki en kısa süre (saniye)
-GIYIM_INDIRIM = 20       # giyimde en az bu kadar indirim aranır (kategoriler.txt'de indirim= yazmıyorsa)
+SIK_INDIRIM = 20         # indirimi sık görülen bu konularda en az bu kadar indirim aranır (kategoriler.txt'de indirim= yazmıyorsa)
+SIK_KONULAR = {"#erkekgiyim", "#ayakkabı", "#mutfak", "#evaletleri"}
+TOPLU_GUNLUK = 20        # toplu mesajlarda bir markanın günde en çok bu kadar ürünü paylaşılır, en yüksek indirimliler
 SESLI = 30               # indirimi bundan düşük mesajlar kanala sessiz gider, telefon ötmez
 KAMPANYA_ESIGI = 10      # indirim sınırı bundan düşük kategoriler (telefon, tablet, laptop) toplanmaz, hemen gider
 EN_AZ_PUAN = 3.5         # puanı bunun altındaki ürün, değerlendirme sayısı aşağıdaki aralıktaysa gönderilmez;
@@ -833,6 +835,7 @@ def veritabani(yol):
     db.execute("CREATE TABLE IF NOT EXISTS bekleyen (sku TEXT PRIMARY KEY, marka TEXT, ad TEXT, url TEXT,"
                " eski REAL, yeni REAL, en_az REAL, etiket TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS kampanya (marka TEXT PRIMARY KEY, zaman REAL)")
+    db.execute("CREATE TABLE IF NOT EXISTS toplu_gun (gun TEXT, marka TEXT, adet INTEGER, PRIMARY KEY (gun, marka))")  # o gün toplu mesajla paylaşılan ürün
     # Fiyat geçmişi: her satır, fiyatın değişmeden kaldığı bir dönem
     db.execute("CREATE TABLE IF NOT EXISTS gecmis (sku TEXT, ilk REAL, son REAL, fiyat REAL,"
                " PRIMARY KEY (sku, ilk)) WITHOUT ROWID")
@@ -1106,9 +1109,9 @@ def erkek_degil(urun, etiketler):
 
 
 def en_az_oran(url, urun, en_az_indirim, varsayilan=KAMPANYA_ESIGI):
-    """Ürünün indirim sınırı: giyimde GIYIM_INDIRIM, kategorisine özel sınır yazılmışsa ya da başka üründe kategorininki."""
-    if en_az_indirim == varsayilan and "#erkekgiyim" in konu_etiketi(sayfa_adresi(url, 1), urun).split():
-        return max(en_az_indirim, GIYIM_INDIRIM)
+    """Ürünün indirim sınırı: SIK_KONULAR'da SIK_INDIRIM, kategorisine özel sınır yazılmışsa ya da başka üründe kategorininki."""
+    if en_az_indirim == varsayilan and SIK_KONULAR & set(konu_etiketi(sayfa_adresi(url, 1), urun).split()):
+        return max(en_az_indirim, SIK_INDIRIM)
     return en_az_indirim
 
 
@@ -1140,12 +1143,27 @@ def bekleyeni_guncelle(db, sku, fiyat):
         db.execute("DELETE FROM bekleyen WHERE sku=?", (sku,))
 
 
+def en_iyileri(liste, adet):
+    """İndirime göre sıralı listeyi (ilk `adet` ürün, kalanlar) diye ayırır; aynı ürünün renkleri tek ürün sayılır."""
+    secilen, kalan, gorulen = [], [], set()
+    for x in liste:
+        anahtar = next(iter(tekil_urunler([x])))
+        if anahtar in gorulen or len(gorulen) < adet:
+            gorulen.add(anahtar)
+            secilen.append(x)
+        else:
+            kalan.append(x)
+    return secilen, kalan
+
+
 def bekleyenleri_gonder(db, simdi, tekler, tek_gonder, toplu_gonder):
     """Süresi gelen markaların indirimlerini gönderir. (toplu mesaj, içindeki ürün, gönderilemeyen) döndürür.
 
     tekler: {marka: bu turda ayrı mesajla gidenler}. Sınır onlarla birlikte sayılır.
     """
     mesaj = urun_sayisi = hatali = 0
+    gun = datetime.fromtimestamp(simdi).date().isoformat()
+    db.execute("DELETE FROM toplu_gun WHERE gun <> ?", (gun,))
     for ad, in db.execute("SELECT DISTINCT marka FROM bekleyen ORDER BY marka").fetchall():
         son = db.execute("SELECT zaman FROM kampanya WHERE marka=?", (ad,)).fetchone()
         if son and simdi - son[0] < KAMPANYA_ARA:
@@ -1156,12 +1174,23 @@ def bekleyenleri_gonder(db, simdi, tekler, tek_gonder, toplu_gonder):
                  for s, a, u, y, e, o, t in satirlar]
         try:
             if len(liste) > 1 and len(liste) + tekler[ad] > KAMPANYA_SINIRI:
-                for parca in kampanya_bol(liste):
+                giden = db.execute("SELECT adet FROM toplu_gun WHERE gun=? AND marka=?", (gun, ad)).fetchone()
+                secilen, kalan = en_iyileri(liste, TOPLU_GUNLUK - (giden[0] if giden else 0))
+                parcalar = kampanya_bol(secilen) if secilen else []
+                if parcalar and kalan:
+                    parcalar[-1][0][0]["kalan"] = len(tekil_urunler(kalan))
+                for parca in parcalar:
                     toplu_gonder(parca)
+                    db.execute("INSERT INTO toplu_gun VALUES (?,?,?) ON CONFLICT(gun, marka) DO UPDATE SET adet=adet+excluded.adet",
+                               (gun, ad, len(tekil_urunler(parca))))
                     db.execute("INSERT OR REPLACE INTO kampanya VALUES (?,?)", (ad, simdi))
                     db.executemany("DELETE FROM bekleyen WHERE sku=?", [(u["sku"],) for u, *_ in parca])
                     db.commit()  # sonraki parça gönderilemezse bu parça yinelenmesin
                     mesaj, urun_sayisi = mesaj + 1, urun_sayisi + len(parca)
+                if kalan:  # günlük sınırı aşanlar paylaşılmaz; fiyatları yeniden düşerse yine bakılır
+                    yaz(f"{ad}: {len(kalan)} indirim günlük toplu sınırı aştığı için paylaşılmadı")
+                    db.execute("INSERT OR REPLACE INTO kampanya VALUES (?,?)", (ad, simdi))
+                    db.executemany("DELETE FROM bekleyen WHERE sku=?", [(u["sku"],) for u, *_ in kalan])
             else:
                 for (sku, *_), indirim in zip(satirlar, liste):
                     tek_gonder(*indirim)
@@ -1221,7 +1250,7 @@ def gonderiyi_kaydet(db, no, liste, simdi):
         db.execute("DELETE FROM gonderi_urun WHERE sku=? AND bitti=1", (urun["sku"],))
         db.execute("INSERT OR REPLACE INTO gonderi_urun VALUES (?,?,?,?,?,0)",
                    (no, urun["sku"], eski, urun["fiyat"], urun["fiyat"]))
-    alanlar = ("sku", "ad", "url", "fiyat", "aciklama", "etiket", "sira", "oynak", "yeni_satici", "yine")
+    alanlar = ("sku", "ad", "url", "fiyat", "aciklama", "etiket", "sira", "oynak", "yeni_satici", "yine", "kalan")
     db.execute("INSERT OR REPLACE INTO gonderi VALUES (?,?,0,?)", (no, simdi, json.dumps(
         [({k: urun[k] for k in alanlar if k in urun}, eski, oran) for urun, eski, oran in liste], ensure_ascii=False)))
 
@@ -1830,6 +1859,7 @@ def kampanya_metni(liste, bitti=False, sira=None):
             + "\n".join((f"<b>{kategori}</b> ({len(satirlar)})\n" if kategori else "")
                         + (f"<blockquote expandable>{''.join(satirlar).rstrip()}</blockquote>\n" if uzun else "".join(satirlar))
                         for kategori, satirlar in gruplar.items())
+            + (f"\n➕ Bu markada {liste[0][0]['kalan']} üründe daha indirim var.\n" if liste[0][0].get("kalan") and not bitti else "")
             + (f"\n{' '.join(konular)}\n" if konular else "")
             + "\n<i>Fiyatlar değişebilir.</i>")
 

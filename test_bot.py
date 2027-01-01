@@ -13,7 +13,8 @@ class FiyatTesti(unittest.TestCase):
         self.addCleanup(self.db.close)
         def ag_yok(*a, **k): raise OSError("testte ağ yok")
         self.addCleanup(setattr, bot.urllib.request, "urlopen", bot.urllib.request.urlopen); bot.urllib.request.urlopen = ag_yok
-        self.addCleanup(setattr, bot, "GIYIM_INDIRIM", bot.GIYIM_INDIRIM); bot.GIYIM_INDIRIM = 10  # öbür testler giyimle, genel sınırla dener
+        self.addCleanup(setattr, bot, "SIK_INDIRIM", bot.SIK_INDIRIM); bot.SIK_INDIRIM = 10  # öbür testler giyimle, genel sınırla dener
+        self.addCleanup(setattr, bot, "TOPLU_GUNLUK", bot.TOPLU_GUNLUK)
         self.addCleanup(setattr, bot.time, "sleep", bot.time.sleep); bot.time.sleep = lambda s: None  # yeniden denemeler testi bekletmesin
 
     def gor(self, fiyat, saat, gonder=None):
@@ -514,7 +515,7 @@ class FiyatTesti(unittest.TestCase):
         """Parçalardan biri gönderilemezse yalnızca o parça sonra yeniden denenir."""
         liste = [(str(i), "Koton", f"Kazak {i}", f"https://www.koton.com/{i}", 100, 80, 10, "[]") for i in range(150)]
         self.db.executemany("INSERT INTO bekleyen VALUES (?,?,?,?,?,?,?,?)", liste)
-        giden = []
+        giden, bot.TOPLU_GUNLUK = [], 1000
         def gonder(parca):
             if len(giden) == 1 and not hata: hata.append(1); raise OSError("ağ yok")
             giden.append([u["sku"] for u, *_ in parca])
@@ -524,6 +525,27 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(bot.bekleyenleri_gonder(self.db, 1e9 + 600, bot.Counter(), None, gonder), (0, 0, 0))   # marka bir saat bekler
         bot.bekleyenleri_gonder(self.db, 1e9 + 4000, bot.Counter(), None, gonder)
         self.assertEqual(sorted(s for p in giden for s in p), sorted(x[0] for x in liste))
+
+    def test_toplu_gunluk_sinir(self):
+        """Markanın günde en yüksek indirimli 20 ürünü gider, kalanlar sayıyla yazılır ve sonra da gönderilmez."""
+        def ekle(bas, adet, yeni, ad="Kazak"): self.db.executemany("INSERT INTO bekleyen VALUES (?,?,?,?,?,?,?,?)", [(str(i), "Koton", f"{ad} {i}", f"https://www.koton.com/{i}", 100, yeni + (i - bas) / 10, 10, "[]") for i in range(bas, bas + adet)])
+        giden, t = [], bot.datetime(2027, 1, 5, 10).timestamp()
+        def don(saat): giden.clear(); return bot.bekleyenleri_gonder(self.db, t + saat * 3600, bot.Counter(), lambda *a: giden.append(a), giden.append)
+        def bekleyen(): return self.db.execute("SELECT COUNT(*) FROM bekleyen").fetchone()[0]
+        ekle(0, 60, 50); self.db.execute("INSERT INTO bekleyen VALUES ('r', 'Koton', 'Kazak 19 (mavi)', 'https://www.koton.com/r', 100, 51.9, 10, '[]')")
+        self.assertEqual(don(0), (1, 21, 0)); self.assertEqual({u["sku"] for u, *_ in giden[0]}, {str(i) for i in range(20)} | {"r"})   # rengi ayrı ürün sayılmaz
+        m = bot.kampanya_metni(giden[0]); self.assertIn("<b>20 üründe indirim</b>", m); self.assertIn("\n➕ Bu markada 40 üründe daha indirim var.\n", m); self.assertNotIn("➕", bot.kampanya_metni(giden[0], bitti=True))
+        self.assertEqual(bekleyen(), 0)
+        ekle(100, 30, 30); self.assertEqual(don(2), (0, 0, 0)); self.assertEqual((giden, bekleyen()), ([], 0))                     # aynı gün hak doldu
+        ekle(200, 12, 30); self.assertEqual(don(24), (1, 12, 0)); self.assertNotIn("➕", bot.kampanya_metni(giden[0]))             # ertesi gün yeniden
+        ekle(300, 30, 40); self.assertEqual(don(26), (1, 8, 0)); self.assertIn("22 üründe daha", bot.kampanya_metni(giden[0]))
+
+    def test_toplu_sinir_hata(self):
+        """Mesaj gönderilemezse hak harcanmaz, hiçbir ürün silinmez."""
+        self.db.executemany("INSERT INTO bekleyen VALUES (?,?,?,?,?,?,?,?)", [(str(i), "Koton", f"K {i}", f"https://www.koton.com/{i}", 100, 50, 10, "[]") for i in range(30)])
+        def hata(*a): raise OSError("ağ yok")
+        self.assertEqual(bot.bekleyenleri_gonder(self.db, 1e9, bot.Counter(), None, hata), (0, 0, 1)); self.assertEqual(self.db.execute("SELECT COUNT(*) FROM bekleyen").fetchone()[0], 30)
+        self.assertEqual(bot.bekleyenleri_gonder(self.db, 1e9 + 60, bot.Counter(), None, lambda p: None), (1, 20, 0))
 
     def test_eski_kampanya_mesaji_yenilenir(self):
         """İlk 10 ürünü gösteren eski toplu mesaj bir kez düzenlenir, kısa olanlara dokunulmaz."""
@@ -1424,10 +1446,12 @@ class FiyatTesti(unittest.TestCase):
         self.assertEqual(bot.hafta_sonu(bot.datetime(2026, 12, 29, 21)), bot.datetime(2026, 12, 27, 20)); simdi[0] = bot.datetime(2027, 1, 9, 20, 1); don(); self.assertEqual(len(giden), 1)
 
     def test_giyim_siniri(self):
-        bot.GIYIM_INDIRIM = 20
+        bot.SIK_INDIRIM = 20
         giyim, ayakkabi, genel = "https://www.koton.com/erkek-kazak-suveter/", "https://www.trendyol.com/erkek-ayakkabi-x-g2-c114", "https://www.trendyol.com/kahve-makinesi-x-c1079"
         def u(url): return {"ad": "Koton Kazak", "url": url, "fiyat": 1.0}
-        self.assertEqual([bot.en_az_oran(x, u(x), 10) for x in (giyim, giyim + "?page=2", ayakkabi, genel)], [20, 20, 10, 10]); self.assertEqual(bot.en_az_oran(giyim, u(giyim), 5), 5)
+        self.assertEqual([bot.en_az_oran(x, u(x), 10) for x in (giyim, giyim + "?page=2", ayakkabi, genel)], [20, 20, 20, 20]); self.assertEqual(bot.en_az_oran(giyim, u(giyim), 5), 5)
+        for x, o in (("https://www.trendyol.com/televizyon-x-c104156", 10), ("https://www.trendyol.com/tablet-x-c103665", 4), ("https://www.trendyol.com/erkek-parfum-x-g2-c86", 10), ("https://www.trendyol.com/beyaz-esya-x-c103613", 20)):
+            self.assertEqual(bot.en_az_oran(x, {"ad": "X", "url": x, "fiyat": 1.0}, o if o < 10 else 10), o, x)
         fiyat = {"a": 100.0, "b": 100.0}
         for n, ad, y in ((bot, "kategoriyi_cek", lambda url: {k: {"ad": f"{k * 5} Kazak", "url": f"https://www.koton.com/{k}", "fiyat": f} for k, f in fiyat.items()}), (bot, "satis_bilgisi_ekle", lambda u: None)):
             self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, y)
