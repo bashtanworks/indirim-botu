@@ -59,6 +59,7 @@ SITE_SINIRI["www.kigili.com"] = 4
 YUKLEME_PAYI = 2         # sayfanın yüklenme süresinin en çok bu kadar saniyesi SAYFA_ARASI'na sayılır
 ENGEL_BEKLEME = 30 * 60  # isteği reddeden siteye gidilmez; her yeni rette iki katına çıkar
 ENGEL_EN_UZUN = 6 * 3600
+SAYFA_DINLENME = 86400   # art arda iki kez reddedilen sayfa bu kadar saniye denenmez; yoksa her denemede bütün site durur
 TUR_MESAJ_SINIRI = 20    # fazlası sonraki tura kalır; büyük kampanyada kanal dolmasın
 KAMPANYA_SINIRI = 4      # aynı markadan bir turda bundan çok indirim çıkarsa hepsi tek mesajda toplanır
 KAMPANYA_LISTE = 10      # toplu mesajda ürün bundan çoksa her kategori dokununca açılan bir bölüm olur
@@ -830,6 +831,7 @@ def veritabani(yol):
     )
     db.execute("CREATE TABLE IF NOT EXISTS okuma (url TEXT PRIMARY KEY, zaman REAL)")
     db.execute("CREATE TABLE IF NOT EXISTS sayfa (url TEXT PRIMARY KEY, adet INTEGER)")
+    db.execute("CREATE TABLE IF NOT EXISTS sayfa_ret (url TEXT PRIMARY KEY, zaman REAL, ret INTEGER)")  # okununca silinir
     db.execute("CREATE TABLE IF NOT EXISTS ara (site TEXT PRIMARY KEY, bitis REAL, ret INTEGER)")
     # Toplu mesajı bekleyen indirimler ve markaların son toplu mesaj zamanı
     db.execute("CREATE TABLE IF NOT EXISTS bekleyen (sku TEXT PRIMARY KEY, marka TEXT, ad TEXT, url TEXT,"
@@ -2013,8 +2015,9 @@ def sirasi_gelenler(db, kategoriler, simdi):
                 return adet[sayfa_adresi(url, onceki)] >= SAYFALAR[site][2] * 0.8
         return no == 1
 
+    dinlenen = {u for u, in db.execute("SELECT url FROM sayfa_ret WHERE ret > 1 AND zaman > ?", (simdi - SAYFA_DINLENME,))}
     adaylar = [k for k in kategoriler
-               if simdi - okuma.get(k[0], 0) >= k[3] * 60 - 120 and var(k[0])]
+               if k[0] not in dinlenen and simdi - okuma.get(k[0], 0) >= k[3] * 60 - 120 and var(k[0])]
     def gecikme(k):  # yeni eklenen sayfalar, sık okunan eskilerin önünü saatlerce kesmesin
         return (simdi - okuma[k[0]]) / (k[3] * 60) if k[0] in okuma else YENI_SAYFA_GECIKMESI
 
@@ -2101,6 +2104,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
             ret = onceki[0] if onceki else 0
             sure = min(ENGEL_BEKLEME * 2 ** ret, ENGEL_EN_UZUN)
             db.execute("INSERT OR REPLACE INTO ara VALUES (?,?,?)", (site, time.time() + sure, ret + 1))
+            db.execute("INSERT INTO sayfa_ret VALUES (?,?,1) ON CONFLICT(url) DO UPDATE SET zaman=excluded.zaman, ret=ret+1", (url, time.time()))
             db.commit()
             uyar(f"{ad}: site isteği reddetti ({hata}), {sure / 60:.0f} dakika ara veriliyor")
             continue
@@ -2110,6 +2114,7 @@ def tur(db, kategoriler, gonder, duzenle=None):
         finally:
             son_istek[site] = max(baslangic, time.time() - YUKLEME_PAYI)
         db.execute("INSERT OR REPLACE INTO okuma VALUES (?,?)", (url, time.time()))
+        db.execute("DELETE FROM sayfa_ret WHERE url=?", (url,))
         db.execute("INSERT OR REPLACE INTO sayfa VALUES (?,?)", (url, len(urunler)))
         if urunler:
             db.execute("DELETE FROM ara WHERE site=?", (site,))

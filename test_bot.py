@@ -1530,7 +1530,24 @@ class FiyatTesti(unittest.TestCase):
             bot.mesaj_duzenle(a, 57, [(urun, 2000, 20.0)], 1950.0, True)
         self.assertEqual(h.exception.kod, 400)
 
+    def test_reddedilen_sayfa_dinlenir(self):
+        """Tek sayfası reddedilen site, o sayfa yüzünden tekrar tekrar durmaz; sayfa bir gün sonra yine denenir."""
+        kotu, iyi = "https://www.trendyol.com/kotu-x-c1", "https://www.trendyol.com/iyi-x-c2"
+        okunan, saat, red = [], [1e9], [True]
+        def cek(url):
+            okunan.append(url)
+            if url == kotu and red[0]: raise bot.SiteEngeli("HTTP 403")
+            return {url: {"ad": "A", "url": url, "fiyat": 1.0}}
+        for n, ad, y in ((bot, "kategoriyi_cek", cek), (bot.time, "time", lambda: saat[0])):
+            self.addCleanup(setattr, n, ad, getattr(n, ad)); setattr(n, ad, y)
+        def don(sonra): saat[0] += sonra; okunan.clear(); bot.tur(self.db, [(kotu, 10, 0, 0), (iyi, 10, 0, 0)], lambda *a: None); return list(okunan)
+        self.assertEqual([don(s) for s in (0, 600, 3600, 600, 7200)], [[kotu], [], [kotu], [], [iyi]])   # ikinci retten sonra site açılınca öbür sayfa okunur
+        self.assertEqual(don(600), [iyi]); self.assertEqual(don(86400), [kotu]); self.assertEqual(don(7200), [iyi])
+        red[0] = False; self.assertEqual(don(86400), [kotu, iyi]); red[0] = True
+        self.assertEqual(don(600), [kotu]); self.assertEqual(don(7200), [kotu])                          # okunabilen sayfa tek retle dinlenmez
+
     def test_engelleyen_site_digerlerini_durdurmaz(self):
+        self.addCleanup(setattr, bot, "SAYFA_DINLENME", bot.SAYFA_DINLENME); bot.SAYFA_DINLENME = 0  # burada sitenin arası denenir
         istekler = []
         def cek(url):
             istekler.append(url)

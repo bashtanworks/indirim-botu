@@ -196,7 +196,7 @@ https://www.trendyol.com/bershka-erkek-gomlek-x-b486-g2-c75 dakika=60 sayfa=3
 https://www.trendyol.com/bershka-erkek-ceket-x-b486-g2-c1030 dakika=60 sayfa=3
 https://www.trendyol.com/bershka-erkek-jean-x-b486-g2-c120 dakika=60 sayfa=3
 https://www.trendyol.com/bershka-erkek-hirka-x-b486-g2-c1066 dakika=60 sayfa=1
-https://www.trendyol.com/bershka-erkek-esofman-x-b486-g2-c1049 dakika=180 sayfa=1
+# Trendyol bu sayfayı 403 ile reddediyor: https://www.trendyol.com/bershka-erkek-esofman-x-b486-g2-c1049 dakika=180 sayfa=1
 https://www.trendyol.com/bershka-erkek-sort-x-b486-g2-c119 dakika=60 sayfa=3
 https://www.trendyol.com/bershka-erkek-kemer-x-b486-g2-c1093 dakika=60 sayfa=1
 https://www.trendyol.com/bershka-erkek-canta-x-b486-g2-c117 dakika=180 sayfa=1
